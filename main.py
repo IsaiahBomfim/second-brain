@@ -1,90 +1,73 @@
-"""Entry point: fetch -> skip already-seen emails -> triage -> save -> email the briefing.
+"""Entry point: fetch -> skip already-seen emails -> triage -> save -> people -> briefing.
 
     python main.py               # the real thing: saves to Supabase and emails you
     python main.py --dry-run     # same, but prints the briefing instead of emailing it
     python main.py --days 7      # look back 7 days instead of the configured window
     python main.py --verbose     # also print Claude's triage JSON
-    python main.py --list        # show open tasks with their IDs
-    python main.py --done "Debayan"   # mark matching open tasks done (asks first)
-    python main.py --done 12          # ...or pick one by its ID from --list
+
+Task and people commands (database only, no email or Claude): see commands.py.
 """
 
 import argparse
 import json
-import re
-from datetime import date, datetime
+from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 
-from briefing import build_briefing, fmt_day, fmt_time
+import commands
+from briefing import build_briefing
 from config import SOURCES, TIMEZONE
 from db import (
-    existing_gmail_ids, get_db, load_open_tasks, mark_done, recent_messages, save_triaged,
+    existing_gmail_ids, get_db, load_open_tasks, mark_nudged, recent_messages,
+    save_messages, save_tasks,
 )
 from gmail_source import fetch_all, get_gmail_service, send_to_self
+from people import reconnect_list, record_contacts
 from triage import triage
 
 
 def parse_args():
     parser = argparse.ArgumentParser(description="Second brain morning briefing")
-    parser.add_argument("--dry-run", action="store_true",
-                        help="print the briefing instead of emailing it (still saves to the database)")
-    parser.add_argument("--days", type=int,
-                        help="override how many days back to search (e.g. 7 to backfill)")
-    parser.add_argument("--verbose", action="store_true", help="print Claude's triage JSON")
-    parser.add_argument("--list", action="store_true", help="show open tasks with their IDs, then exit")
-    parser.add_argument("--done", metavar="NAME_OR_ID",
-                        help="mark open tasks matching a name/title (or an ID) done, then exit")
+    run = parser.add_argument_group("daily run")
+    run.add_argument("--dry-run", action="store_true",
+                     help="print the briefing instead of emailing it (still saves to the database)")
+    run.add_argument("--days", type=int,
+                     help="override how many days back to search (e.g. 7 to backfill)")
+    run.add_argument("--verbose", action="store_true", help="print Claude's triage JSON")
+
+    cmds = parser.add_argument_group("tasks and people (run one, then exit)")
+    cmds.add_argument("--list", action="store_true", help="show open tasks with their IDs")
+    cmds.add_argument("--done", metavar="NAME_OR_ID",
+                      help="mark open tasks matching a title (or an ID) done")
+    cmds.add_argument("--people", action="store_true", help="show everyone you're tracking")
+    cmds.add_argument("--importance", nargs=2, metavar=("NAME_OR_ID", "LEVEL"),
+                      help="set a person's importance: 1 (default), 2 (keep warm), 3 (key contact)")
+    cmds.add_argument("--contacted", metavar="NAME_OR_ID",
+                      help="log that you were in touch with someone today")
+    cmds.add_argument("--backfill-people", action="store_true",
+                      help="build the people table from messages already saved")
     return parser.parse_args()
 
 
-def _sort_key(task):
-    return (task.get("due") or "9999", task.get("event_time") or "99:99")
-
-
-def _task_row(task, today):
-    """One line per task: '#12  Mon 12/7 3:30pm  Adamian tour (school)'."""
-    when = "no date"
-    if task.get("due"):
-        due = date.fromisoformat(task["due"])
-        when = f"OVERDUE {(today - due).days}d" if due < today else fmt_day(due)
-    if task.get("event_time"):
-        when += f" {fmt_time(task['event_time'])}"
-    return f"#{task['id']:<5} {when:<16} {task['title']} ({task['source']})"
-
-
-def list_tasks(db, today):
-    tasks = sorted(load_open_tasks(db), key=_sort_key)
-    if not tasks:
-        print("No open tasks.")
-    for t in tasks:
-        print(_task_row(t, today))
-
-
-def done_tasks(db, query, today):
-    """Find open tasks by ID ('12' or '#12') or by words in the title, confirm, then close them."""
-    tasks = sorted(load_open_tasks(db), key=_sort_key)
-    if re.fullmatch(r"#?\d+", query.strip()):
-        matches = [t for t in tasks if t["id"] == int(query.strip().lstrip("#"))]
+def run_command(args, db, today):
+    """Run a task/people command if one was given. Returns True if it did."""
+    if args.list:
+        commands.list_tasks(db, today)
+    elif args.done:
+        commands.done_tasks(db, args.done, today)
+    elif args.people:
+        commands.list_people(db, today)
+    elif args.importance:
+        name, level = args.importance
+        commands.set_importance(db, name, int(level) if level.isdigit() else 0, today)
+    elif args.contacted:
+        commands.log_contact(db, args.contacted, today)
+    elif args.backfill_people:
+        commands.backfill_people(db)
     else:
-        matches = [t for t in tasks if query.strip().lower() in t["title"].lower()]
-
-    if not matches:
-        print(f'No open tasks match "{query}". Try --list to see them.')
-        return
-    print(f"Open tasks matching \"{query}\":")
-    for t in matches:
-        print("  " + _task_row(t, today))
-    try:
-        answer = input(f"Mark {len(matches)} task(s) done? [y/N] ")
-    except EOFError:  # no keyboard attached (e.g. running in GitHub Actions)
-        answer = ""
-    if answer.strip().lower() in ("y", "yes"):
-        mark_done(db, [t["id"] for t in matches])
-        print("Done.")
-    else:
-        print("Nothing changed.")
+        return False
+    return True
 
 
 def main():
@@ -93,11 +76,8 @@ def main():
     db = get_db()
     today = datetime.now(ZoneInfo(TIMEZONE)).date()
 
-    # Task commands only touch the database, then stop.
-    if args.list:
-        return list_tasks(db, today)
-    if args.done:
-        return done_tasks(db, args.done, today)
+    if run_command(args, db, today):
+        return
 
     service = get_gmail_service()
 
@@ -111,7 +91,7 @@ def main():
         new = sum(e["source"] == name for e in new_emails)
         print(f"  {name:<10} fetched {total:>3}   already seen {total - new:>3}   new {new:>3}")
 
-    # 2. Triage the new ones and save them.
+    # 2. Triage the new ones, save them, update people, then tasks (linked to people).
     failed = 0
     if new_emails:
         known = [t for t in load_open_tasks(db) if t.get("action") in ("event", "todo")]
@@ -119,19 +99,27 @@ def main():
         if args.verbose:
             print(json.dumps(results, indent=2))
         triaged_ids = {r["gmail_id"] for r in results}
-        saved, created, updated = save_triaged(
-            db, [e for e in new_emails if e["gmail_id"] in triaged_ids], results)
-        print(f"\nSaved {saved} message(s); created {created} task(s), updated {updated}.")
+        triaged_emails = [e for e in new_emails if e["gmail_id"] in triaged_ids]
+
+        saved_rows = save_messages(db, triaged_emails, results)
+        person_by_gmail = record_contacts(db, saved_rows)
+        created, updated = save_tasks(db, triaged_emails, results, person_by_gmail)
+        print(f"\nSaved {len(saved_rows)} message(s) from {len(set(person_by_gmail.values()))} "
+              f"person(s); created {created} task(s), updated {updated}.")
     else:
         print("\nNothing new to triage.")
 
     # 3. Build the briefing from everything still open in the database.
-    subject, body = build_briefing(load_open_tasks(db), recent_messages(db), today, failed=failed)
+    reconnect = reconnect_list(db, today)
+    subject, body = build_briefing(load_open_tasks(db), recent_messages(db), today,
+                                   failed=failed, reconnect=reconnect)
 
     if args.dry_run:
         print("\n" + "=" * 60 + f"\nSubject: {subject}\n" + "=" * 60 + "\n" + body)
     else:
         send_to_self(service, subject, body)
+        # Only after a real send: don't show these people again for a week.
+        mark_nudged(db, [p["id"] for p in reconnect], today.isoformat())
         print(f"\nBriefing emailed: {subject}")
 
 

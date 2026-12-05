@@ -20,8 +20,10 @@ Gmail search queries ──> gmail_source.py ──> skip already-seen (db.py)
 | `gmail_source.py` | Gmail login, fetching and parsing emails, sending the briefing to yourself |
 | `triage.py` | Claude prompt, JSON validation, one retry on malformed output |
 | `db.py` | Supabase reads and writes, de-duplication, task merging |
+| `people.py` | Tracks who you talk to, the going-cold rule, Claude-written check-in lines |
 | `briefing.py` | Builds the phone-friendly briefing text |
-| `main.py` | Runs everything; `--dry-run`, `--days`, `--list`, `--done` |
+| `commands.py` | Terminal commands for tasks and people |
+| `main.py` | Runs everything; `--dry-run`, `--days`, and the commands below |
 | `auth_setup.py` | One-time local Google login that prints your refresh token |
 | `schema.sql` | Database tables (safe to re-run after updates) |
 | `.github/workflows/briefing.yml` | The daily schedule |
@@ -117,7 +119,26 @@ python main.py --done "Debayan"   # mark matching tasks done (asks first)
 python main.py --done 12          # mark task #12 done
 python main.py --dry-run          # preview today's briefing without emailing
 python main.py --days 7 --dry-run # backfill the last week
+
+python main.py --people                   # everyone tracked: importance, last contact
+python main.py --importance "Debayan" 3   # 1 = default, 2 = keep warm, 3 = key contact
+python main.py --contacted "Debayan"      # log a coffee chat or call as today's contact
+python main.py --backfill-people          # build people from already-saved messages
 ```
+
+### Keeping connections warm
+
+Every real person who messages you is added to `people` automatically. Their
+`last_contact_date` moves forward when they message you, when you `--done` a reply
+or connection task for them, or when you log `--contacted`. Senders Claude marks
+high priority start at importance 2; everyone else starts at 1, and automatic
+updates never lower it.
+
+Anyone with importance 2+ and no contact in 30+ days shows up under **RECONNECT**
+with a suggested check-in line. That's at most 3 people a day, and no one repeats within a week.
+To track someone who never emails you (a coffee chat from last semester),
+add a row in Supabase's Table Editor (`people` table) with their name, `importance`
+and an old `last_contact_date`. Thresholds are in `config.py`.
 
 ## Customizing
 

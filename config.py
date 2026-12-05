@@ -35,3 +35,13 @@ TIMEZONE = "America/New_York"
 TARGET_COMPANIES = ["WHOOP", "CarGurus", "Fidelity", "NVIDIA", "Rapid7"]
 # ...and so are messages from people working in these fields.
 TARGET_FIELDS = ["data", "analytics", "AI", "sports"]
+
+# --- Keeping connections warm ---
+# People with importance >= this (1-3) show up in "reconnect" when they go quiet.
+COLD_MIN_IMPORTANCE = 2
+# ...after this many days with no contact.
+COLD_AFTER_DAYS = 30
+# Show at most this many people per briefing, and don't repeat a person within
+# this many days, so the briefing stays short.
+RECONNECT_MAX = 3
+RECONNECT_REPEAT_DAYS = 7

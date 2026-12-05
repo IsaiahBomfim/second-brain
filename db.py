@@ -10,7 +10,11 @@ PRIORITY_RANK = {"ignore": 0, "low": 1, "medium": 2, "high": 3}
 MAX_PREP_NOTES = 4
 # Task columns we write. Anything else on a task row (id, status...) is left alone.
 TASK_FIELDS = ("title", "description", "action", "merge_key", "source", "gmail_id", "due",
-               "event_time", "prep_notes", "priority", "reply_opener", "message_count")
+               "event_time", "prep_notes", "priority", "reply_opener", "message_count",
+               "person_id")
+# Message columns that people.record_contacts() needs.
+CONTACT_COLUMNS = ("gmail_id, source, sender, sender_email, company, received_at, "
+                   "priority, action, sender_is_person, sender_role")
 
 
 def get_db():
@@ -138,22 +142,23 @@ def _merge_into(existing, new):
         existing["due"] = min(dues) if dues else None
 
 
-def save_triaged(db, emails, results):
-    """Store each email with its triage result, then create or update tasks.
+def save_messages(db, emails, results):
+    """Store each email with its triage result. Returns the saved rows.
 
-    Returns (messages_saved, tasks_created, tasks_updated).
+    ignore_duplicates + the UNIQUE gmail_id column make saving twice harmless.
     """
     email_by_id = {e["gmail_id"]: e for e in emails}
-
-    message_rows = []
+    rows = []
     for r in results:
         e = email_by_id[r["gmail_id"]]
-        message_rows.append({
+        rows.append({
             "gmail_id": e["gmail_id"],
             "source": e["source"],
             "sender": r["sender_name"],
             "sender_email": r["sender_email"],
             "company": r["company"],
+            "sender_is_person": r["sender_is_person"],
+            "sender_role": r["sender_role"],
             "subject": e["subject"],
             "received_at": e["received_at"],
             "raw_text": e["raw_text"],
@@ -169,12 +174,21 @@ def save_triaged(db, emails, results):
             "due_date": r["due_date"],
             "prep_notes": tidy_notes(r["prep_notes"]),
         })
-    # Messages first: each task points at its message, so the message must exist.
-    # ignore_duplicates + the UNIQUE gmail_id column make saving twice harmless.
-    if message_rows:
-        db.table("messages").upsert(message_rows, on_conflict="gmail_id", ignore_duplicates=True).execute()
+    if rows:
+        db.table("messages").upsert(rows, on_conflict="gmail_id", ignore_duplicates=True).execute()
+    return rows
 
-    # Tasks: match each new one against open tasks (and against each other) by merge_key.
+
+def save_tasks(db, emails, results, person_by_gmail=None):
+    """Create or update tasks for the triaged emails. Returns (created, updated).
+
+    person_by_gmail: {gmail_id: person_id} from people.record_contacts(), so each
+    task is linked to the person it's about.
+    """
+    email_by_id = {e["gmail_id"]: e for e in emails}
+    person_by_gmail = person_by_gmail or {}
+
+    # Match each new task against open tasks (and against each other) by merge_key.
     open_by_key = {t["merge_key"]: t for t in load_open_tasks(db) if t.get("merge_key")}
     created, updated_ids = {}, set()
     # Oldest email first, so "newest info wins" really means the newest email.
@@ -182,14 +196,18 @@ def save_triaged(db, emails, results):
         task = _task_from_result(r, email_by_id[r["gmail_id"]])
         if task is None:
             continue
+        task["person_id"] = person_by_gmail.get(r["gmail_id"])
         key = task["merge_key"]
         if key in created:
-            _merge_into(created[key], task)
+            target = created[key]
         elif key in open_by_key:
-            _merge_into(open_by_key[key], task)
-            updated_ids.add(open_by_key[key]["id"])
+            target = open_by_key[key]
+            updated_ids.add(target["id"])
         else:
             created[key] = task
+            continue
+        _merge_into(target, task)
+        target["person_id"] = target.get("person_id") or task["person_id"]
 
     if created:
         db.table("tasks").insert(list(created.values())).execute()
@@ -197,11 +215,76 @@ def save_triaged(db, emails, results):
         if task["id"] in updated_ids:
             changes = {k: task.get(k) for k in TASK_FIELDS if k not in ("gmail_id", "source")}
             db.table("tasks").update(changes).eq("id", task["id"]).execute()
-
-    return len(message_rows), len(created), len(updated_ids)
+    return len(created), len(updated_ids)
 
 
 def mark_done(db, task_ids):
     """Set status = 'done' on the given task ids."""
     if task_ids:
         db.table("tasks").update({"status": "done"}).in_("id", list(task_ids)).execute()
+
+
+# ---------------------------------------------------------------------------
+# People
+# ---------------------------------------------------------------------------
+
+def load_people(db):
+    return db.table("people").select("*").execute().data
+
+
+def insert_person(db, row):
+    """Insert one person and return the saved row (with its new id)."""
+    return db.table("people").insert(row).execute().data[0]
+
+
+def update_person(db, person_id, changes):
+    db.table("people").update(changes).eq("id", person_id).execute()
+
+
+def set_last_contact(db, person_ids, day):
+    """Record that you were in touch with these people on `day` (an ISO date)."""
+    if person_ids:
+        db.table("people").update({"last_contact_date": day}).in_("id", list(person_ids)).execute()
+
+
+def mark_nudged(db, person_ids, day):
+    """Remember these people were in today's reconnect list, so they don't repeat daily."""
+    if person_ids:
+        db.table("people").update({"last_nudged": day}).in_("id", list(person_ids)).execute()
+
+
+def link_messages_to_people(db, person_by_gmail):
+    """Fill in messages.person_id (one request per person)."""
+    by_person = {}
+    for gmail_id, person_id in person_by_gmail.items():
+        by_person.setdefault(person_id, []).append(gmail_id)
+    for person_id, gmail_ids in by_person.items():
+        db.table("messages").update({"person_id": person_id}).in_("gmail_id", gmail_ids).execute()
+
+
+def link_tasks_to_people(db, person_by_gmail):
+    """Fill in tasks.person_id where it's missing (used by --backfill-people)."""
+    linked = 0
+    for t in db.table("tasks").select("id, gmail_id, person_id").execute().data:
+        person_id = person_by_gmail.get(t["gmail_id"])
+        if person_id and not t.get("person_id"):
+            db.table("tasks").update({"person_id": person_id}).eq("id", t["id"]).execute()
+            linked += 1
+    return linked
+
+
+def all_messages_for_contacts(db):
+    """Every saved message, with just the columns people.record_contacts() needs."""
+    return db.table("messages").select(CONTACT_COLUMNS).execute().data
+
+
+def last_message_summaries(db, person_ids):
+    """{person_id: summary of their most recent message}."""
+    if not person_ids:
+        return {}
+    rows = (db.table("messages").select("person_id, summary, received_at")
+            .in_("person_id", list(person_ids)).execute().data)
+    latest = {}
+    for r in sorted(rows, key=lambda r: r["received_at"]):
+        latest[r["person_id"]] = r["summary"]
+    return latest

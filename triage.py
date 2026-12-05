@@ -84,6 +84,13 @@ Same event or to-do in several emails:
   notes merged with anything new, still at most 4, most important first. If two emails in this batch are about the same new event or
   to-do, give them exactly the same task_title too.
 
+People:
+- sender_is_person is true when the sender is an individual human (a recruiter,
+  professor, classmate, alum), false for organizations, offices, mailing lists,
+  automated senders, and LinkedIn itself.
+- sender_role is a short phrase saying who the sender is, from the email, like
+  "Data Engineer at Fidelity" or "TA for ECON 210", or null if unclear.
+
 General rules:
 - If an email was forwarded, the "From" header is the forwarder. Read the original
   sender from the forwarded block in the body ("From: ... / Sent: ...") and report them.
@@ -101,7 +108,8 @@ General rules:
 Reply with ONLY a JSON object, no prose and no code fences, shaped like this:
 {"results": [
   {"gmail_id": "...", "sender_name": "...", "sender_email": "... or null",
-   "company": "... or null", "summary": "...",
+   "company": "... or null", "sender_is_person": true,
+   "sender_role": "... or null", "summary": "...",
    "action": "reply|accept_connection|event|todo|read|none", "needs_reply": true,
    "priority": "high|medium|low|ignore", "reply_by": "YYYY-MM-DD or null",
    "suggested_reply_opener": "... or null",
@@ -118,7 +126,8 @@ SYSTEM_PROMPT = (
 )
 
 REQUIRED_KEYS = {
-    "gmail_id", "sender_name", "sender_email", "company", "summary", "action",
+    "gmail_id", "sender_name", "sender_email", "company", "sender_is_person", "sender_role",
+    "summary", "action",
     "needs_reply", "priority", "reply_by", "suggested_reply_opener",
     "task_title", "event_date", "event_time", "due_date", "prep_notes",
 }
@@ -175,6 +184,10 @@ def _check_result(i, r):
         p.append(f"results[{i}].action must be one of {sorted(ACTIONS)}")
     if not isinstance(r["needs_reply"], bool) or r["needs_reply"] != (action == "reply"):
         p.append(f'results[{i}].needs_reply must be true exactly when action is "reply"')
+    if not isinstance(r["sender_is_person"], bool):
+        p.append(f"results[{i}].sender_is_person must be true or false")
+    if r["sender_role"] is not None and not isinstance(r["sender_role"], str):
+        p.append(f"results[{i}].sender_role must be a string or null")
     if r["priority"] not in PRIORITIES:
         p.append(f"results[{i}].priority must be one of {sorted(PRIORITIES)}")
     if not isinstance(r["prep_notes"], list) or not all(isinstance(n, str) for n in r["prep_notes"]):

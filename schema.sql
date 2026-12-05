@@ -87,6 +87,22 @@ create unique index if not exists tasks_open_merge_key on tasks (merge_key) wher
 create index if not exists tasks_open_due on tasks (due) where status = 'open';
 
 -- ============================================================================
+-- Stage 6 additions: people tracking
+-- ============================================================================
+
+-- name_key = cleaned, lowercased name ("william cannon"), used to match LinkedIn
+-- senders who have no email address. last_nudged = last time this person was in
+-- the "reconnect" section, so the same names don't repeat every morning.
+alter table people add column if not exists name_key    text;
+alter table people add column if not exists last_nudged date;
+create index if not exists people_name_key on people (name_key);
+
+-- Which person each message came from, plus what Claude said about the sender.
+alter table messages add column if not exists person_id bigint references people (id) on delete set null;
+alter table messages add column if not exists sender_is_person boolean;
+alter table messages add column if not exists sender_role text;
+
+-- ============================================================================
 -- Security
 -- ============================================================================
 

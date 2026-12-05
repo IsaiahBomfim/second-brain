@@ -108,7 +108,9 @@ def build_briefing(tasks, recent, today, failed=0, reconnect=()):
     if reconnect:
         out.append(f"RECONNECT ({len(reconnect)})")
         for p in reconnect:
-            out.append(f"• {p['name']} ({p['days_since']} days)")
+            company = f", {p['company']}" if p.get("company") else ""
+            quiet = f"{p['days_since']} days" if p.get("days_since") is not None else "no contact logged"
+            out.append(f"• {p['name']}{company} · {quiet}")
             out.append(f'  Try: "{p["check_in_line"]}"')
         out.append("")
 
