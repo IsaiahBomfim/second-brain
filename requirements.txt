@@ -1,0 +1,11 @@
+# Stage 1: Gmail access
+google-api-python-client>=2.150
+google-auth>=2.35
+google-auth-oauthlib>=1.2
+python-dotenv>=1.0
+
+# Stage 2: Claude triage
+anthropic>=1.0
+
+# Stage 3: Supabase (Postgres) memory
+supabase>=2.20
