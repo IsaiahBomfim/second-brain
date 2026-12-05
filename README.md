@@ -1,2 +1,125 @@
 # second-brain
-SecondBrain
+
+A personal "second brain" that runs every morning at 6:30am Eastern on GitHub Actions.
+It reads LinkedIn message notifications and school email from Gmail, uses Claude to
+work out what needs a reply, what to attend, and what to do (and by when), remembers
+it all in Supabase, and emails a short briefing to your own inbox.
+
+## How it works
+
+```
+Gmail search queries ──> gmail_source.py ──> skip already-seen (db.py)
+                                                    │
+                                                    v
+          briefing email <── briefing.py <── Supabase <── triage.py (Claude Haiku)
+```
+
+| File | What it does |
+|---|---|
+| `config.py` | Sources (Gmail queries), model, target companies and fields, timezone |
+| `gmail_source.py` | Gmail login, fetching and parsing emails, sending the briefing to yourself |
+| `triage.py` | Claude prompt, JSON validation, one retry on malformed output |
+| `db.py` | Supabase reads and writes, de-duplication, task merging |
+| `briefing.py` | Builds the phone-friendly briefing text |
+| `main.py` | Runs everything; `--dry-run`, `--days`, `--list`, `--done` |
+| `auth_setup.py` | One-time local Google login that prints your refresh token |
+| `schema.sql` | Database tables (safe to re-run after updates) |
+| `.github/workflows/briefing.yml` | The daily schedule |
+
+## Setup (in this order)
+
+### 0. Local environment
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+```
+
+`.env`, `credentials.json` and `token.json` are in `.gitignore`. Never commit them.
+
+### 1. Anthropic API key, with a spending limit
+
+1. Go to [console.anthropic.com](https://console.anthropic.com), then **API Keys**, then **Create key**.
+2. Under **Billing**, set a monthly spending limit (for example $5). Triage uses
+   Claude Haiku, so a normal day costs around a cent.
+3. Put the key in `.env` as `ANTHROPIC_API_KEY`.
+
+### 2. Supabase project
+
+1. Create a free project at [supabase.com](https://supabase.com).
+2. Open **SQL Editor**, paste all of `schema.sql`, and click **Run**. Run it again
+   whenever `schema.sql` changes; it only adds what's missing.
+3. Open **Project Settings**, then **API Keys**. Copy the project URL and the **secret** key
+   (`sb_secret_...`, or the legacy `service_role` key) into `.env` as `SUPABASE_URL`
+   and `SUPABASE_KEY`. Never use the publishable/anon key: Row Level Security
+   blocks it on purpose.
+
+### 3. Google: switch the app to "In production", then get a refresh token
+
+While a Google OAuth app is in **Testing**, refresh tokens expire after 7 days and
+the daily run would start failing. So, before automating:
+
+1. Google Cloud Console: **APIs & Services**, then **OAuth consent screen** (or
+   **Google Auth Platform**, then **Audience**), then **Publish app**, so it shows "In production".
+   You don't need Google's verification for personal use. You'll just see an
+   "unverified app" warning when you log in.
+2. Run the login on your computer:
+   ```bash
+   python auth_setup.py
+   ```
+   Approve access in the browser, and paste the three printed `GOOGLE_*` lines into `.env`.
+3. Set `MY_EMAIL` in `.env` to that same Gmail address. The app refuses to send
+   unless `MY_EMAIL` matches the logged-in account, and it never emails anyone else.
+
+Test locally:
+
+```bash
+python main.py --dry-run
+```
+
+### 4. GitHub secrets
+
+In the GitHub repo: **Settings**, then **Secrets and variables**, then **Actions**, then
+**New repository secret**. Add each of these with the same value as in your `.env`:
+
+| Secret | From |
+|---|---|
+| `GOOGLE_CLIENT_ID` | `auth_setup.py` output |
+| `GOOGLE_CLIENT_SECRET` | `auth_setup.py` output |
+| `GOOGLE_REFRESH_TOKEN` | `auth_setup.py` output |
+| `ANTHROPIC_API_KEY` | Anthropic Console |
+| `SUPABASE_URL` | Supabase API settings |
+| `SUPABASE_KEY` | Supabase API settings (secret key) |
+| `MY_EMAIL` | your Gmail address |
+
+Secrets are encrypted and never shown in logs. If you re-run `auth_setup.py`,
+update `GOOGLE_REFRESH_TOKEN` here too.
+
+### 5. Test with workflow_dispatch
+
+1. Push the code so `.github/workflows/briefing.yml` is on `main`.
+2. Go to **Actions**, then **Morning briefing**, then **Run workflow**. "Dry run" is ticked by
+   default: the briefing is printed in the run's log instead of emailed.
+3. When the log looks right, run it again with "Dry run" unticked. The briefing
+   should land in your inbox.
+4. From then on it runs by itself every morning at 6:30am Eastern. GitHub's
+   scheduler can start runs 10-30 minutes late; that's normal.
+
+If a run fails, GitHub emails you. Open the run in the **Actions** tab to see the log.
+
+## Everyday commands
+
+```bash
+python main.py --list             # open tasks with IDs
+python main.py --done "Debayan"   # mark matching tasks done (asks first)
+python main.py --done 12          # mark task #12 done
+python main.py --dry-run          # preview today's briefing without emailing
+python main.py --days 7 --dry-run # backfill the last week
+```
+
+## Customizing
+
+Everything lives in `config.py`: add a Gmail source (any Gmail search query), change
+`TARGET_COMPANIES` or `TARGET_FIELDS`, or switch the model.

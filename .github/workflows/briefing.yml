@@ -1,0 +1,88 @@
+# Runs the second brain every morning at 6:30am Eastern and emails the briefing.
+# You can also run it by hand: GitHub repo -> Actions -> Morning briefing -> Run workflow.
+
+name: Morning briefing
+
+on:
+  schedule:
+    # GitHub cron times are UTC, and Eastern time shifts by an hour for daylight
+    # saving. So we schedule both possible times, and the first step below lets
+    # only the one that equals 6:30am Eastern today continue.
+    - cron: "30 10 * * *"   # 6:30am EDT (mid-March to early November)
+    - cron: "30 11 * * *"   # 6:30am EST (early November to mid-March)
+  workflow_dispatch:         # adds a "Run workflow" button for manual tests
+    inputs:
+      dry_run:
+        description: "Dry run: print the briefing in the log instead of emailing it"
+        type: boolean
+        default: true
+
+# The job only needs to read the code. It never pushes or changes the repo.
+permissions:
+  contents: read
+
+# Never run two briefings at the same time.
+concurrency:
+  group: morning-briefing
+  cancel-in-progress: false
+
+jobs:
+  briefing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Decide whether this run is the 6:30am Eastern one
+        id: gate
+        env:
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+        run: |
+          if [ "$EVENT" != "schedule" ]; then
+            echo "Manual run: going ahead."
+            echo "go=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          zone=$(TZ=America/New_York date +%Z)   # "EDT" in summer, "EST" in winter
+          if { [ "$zone" = "EDT" ] && [ "$SCHEDULE" = "30 10 * * *" ]; } ||
+             { [ "$zone" = "EST" ] && [ "$SCHEDULE" = "30 11 * * *" ]; }; then
+            echo "This is the 6:30am $zone run: going ahead."
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Not the 6:30am run for $zone; skipping."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out the code
+        if: steps.gate.outputs.go == 'true'
+        uses: actions/checkout@v5
+
+      - name: Set up Python
+        if: steps.gate.outputs.go == 'true'
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+          cache: pip            # reuses downloaded packages between runs
+
+      - name: Install packages
+        if: steps.gate.outputs.go == 'true'
+        run: pip install -r requirements.txt
+
+      - name: Run the briefing
+        if: steps.gate.outputs.go == 'true'
+        env:
+          # Secrets come from: repo Settings -> Secrets and variables -> Actions.
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          MY_EMAIL: ${{ secrets.MY_EMAIL }}
+          # Scheduled runs have no inputs, so DRY_RUN is empty and the email is sent.
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            python main.py --dry-run
+          else
+            python main.py
+          fi
