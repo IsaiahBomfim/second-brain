@@ -45,3 +45,25 @@ COLD_AFTER_DAYS = 30
 # this many days, so the briefing stays short.
 RECONNECT_MAX = 3
 RECONNECT_REPEAT_DAYS = 7
+
+# --- Warmth score (0-100 per person) ---
+# score = 100 * sum(weight * factor), where each factor is between 0 and 1:
+#   recency    halves every WARMTH_HALF_LIFE_DAYS since the last contact
+#   frequency  interactions in the last 90 days (3 is about 63% of full credit)
+#   importance 1 -> 0, 2 -> 0.5, 3 -> 1
+#   two_way    1 if they reached out AND you did (or you met) in the last 90 days
+WARMTH_WEIGHTS = {"recency": 0.55, "frequency": 0.20, "importance": 0.10, "two_way": 0.15}
+WARMTH_HALF_LIFE_DAYS = 20
+WARMTH_WINDOW_DAYS = 90
+# Bands, checked from the top: a score >= the number gets that band.
+WARMTH_BANDS = [
+    ("hot", 75, "#ff6b35"),      # orange/red, glows in the graph
+    ("warm", 55, "#ffc53d"),     # yellow
+    ("cooling", 35, "#52c41a"),  # green
+    ("cold", 15, "#4096ff"),     # blue
+    ("frozen", 0, "#8c8c8c"),    # gray
+]
+
+# Industries Claude picks from when a new company appears.
+INDUSTRIES = ["Sports", "Data & Analytics", "AI", "Finance", "Tech", "Consulting",
+              "Healthcare", "Education", "Media", "Retail", "Government", "Other"]

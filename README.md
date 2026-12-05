@@ -21,6 +21,8 @@ Gmail search queries ──> gmail_source.py ──> skip already-seen (db.py)
 | `triage.py` | Claude prompt, JSON validation, one retry on malformed output |
 | `db.py` | Supabase reads and writes, de-duplication, task merging |
 | `people.py` | Tracks who you talk to, the going-cold rule, Claude-written check-in lines |
+| `network.py` | Companies (with industries), interactions, and the network backfill |
+| `warmth.py` | The 0-100 warmth score and its color bands |
 | `briefing.py` | Builds the phone-friendly briefing text |
 | `commands.py` | Terminal commands for tasks and people |
 | `main.py` | Runs everything; `--dry-run`, `--days`, and the commands below |
@@ -124,6 +126,7 @@ python main.py --people                   # everyone tracked: importance, last c
 python main.py --importance "Debayan" 3   # 1 = default, 2 = keep warm, 3 = key contact
 python main.py --contacted "Debayan"      # log a coffee chat or call as today's contact
 python main.py --backfill-people          # build people from already-saved messages
+python main.py --backfill-network         # people + companies + interactions (safe to re-run)
 ```
 
 ### Keeping connections warm

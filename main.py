@@ -20,8 +20,9 @@ from briefing import build_briefing
 from config import SOURCES, TIMEZONE
 from db import (
     existing_gmail_ids, get_db, load_open_tasks, mark_nudged, recent_messages,
-    save_messages, save_tasks,
+    save_briefing, save_messages, save_tasks,
 )
+from network import record_message_interactions, refresh_companies
 from gmail_source import fetch_all, get_gmail_service, send_to_self
 from people import reconnect_list, record_contacts
 from triage import triage
@@ -47,6 +48,8 @@ def parse_args():
                       help="log that you were in touch with someone today")
     cmds.add_argument("--backfill-people", action="store_true",
                       help="build the people table from messages already saved")
+    cmds.add_argument("--backfill-network", action="store_true",
+                      help="build people, companies and interactions from saved data (safe to re-run)")
     return parser.parse_args()
 
 
@@ -65,6 +68,8 @@ def run_command(args, db, today):
         commands.log_contact(db, args.contacted, today)
     elif args.backfill_people:
         commands.backfill_people(db)
+    elif args.backfill_network:
+        commands.backfill_network_cmd(db)
     else:
         return False
     return True
@@ -103,6 +108,8 @@ def main():
 
         saved_rows = save_messages(db, triaged_emails, results)
         person_by_gmail = record_contacts(db, saved_rows)
+        refresh_companies(db)                                     # new companies + industries
+        record_message_interactions(db, saved_rows, person_by_gmail)
         created, updated = save_tasks(db, triaged_emails, results, person_by_gmail)
         print(f"\nSaved {len(saved_rows)} message(s) from {len(set(person_by_gmail.values()))} "
               f"person(s); created {created} task(s), updated {updated}.")
@@ -116,8 +123,10 @@ def main():
 
     if args.dry_run:
         print("\n" + "=" * 60 + f"\nSubject: {subject}\n" + "=" * 60 + "\n" + body)
+        save_briefing(db, today.isoformat(), subject, body, emailed=False)  # the app shows it
     else:
         send_to_self(service, subject, body)
+        save_briefing(db, today.isoformat(), subject, body, emailed=True)
         # Only after a real send: don't show these people again for a week.
         mark_nudged(db, [p["id"] for p in reconnect], today.isoformat())
         print(f"\nBriefing emailed: {subject}")

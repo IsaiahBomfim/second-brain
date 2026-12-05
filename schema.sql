@@ -103,6 +103,90 @@ alter table messages add column if not exists sender_is_person boolean;
 alter table messages add column if not exists sender_role text;
 
 -- ============================================================================
+-- Stage 7 additions: the "second brain" app
+-- ============================================================================
+
+-- Companies, one row each. name_key is the normalized name ("fidelity" for
+-- "Fidelity Investments, Inc.") so spellings don't create duplicates.
+create table if not exists companies (
+    id         bigint generated always as identity primary key,
+    name       text not null,
+    name_key   text not null unique,
+    industry   text,
+    is_target  boolean not null default false,   -- in TARGET_COMPANIES
+    created_at timestamptz not null default now()
+);
+
+alter table people add column if not exists company_id bigint references companies (id) on delete set null;
+alter table people add column if not exists role text;   -- "Data Engineer at Fidelity"
+
+-- Every touchpoint with a person: their messages, your replies, chats, calls...
+-- source_message_id = the Gmail id for interactions that came from an email, so
+-- the same email never becomes two interactions.
+create table if not exists interactions (
+    id                bigint generated always as identity primary key,
+    person_id         bigint references people (id) on delete cascade,
+    company_id        bigint references companies (id) on delete set null,
+    type              text not null,
+    date              date not null,
+    summary           text,
+    source_message_id text,
+    created_at        timestamptz not null default now()
+);
+alter table interactions drop constraint if exists interactions_type_check;
+alter table interactions add constraint interactions_type_check check (type in (
+    'email_in', 'linkedin_message', 'coffee_chat', 'call', 'event',
+    'application_update', 'note', 'reply_sent', 'connection', 'other'));
+create unique index if not exists interactions_source_message on interactions (source_message_id)
+    where source_message_id is not null;
+create index if not exists interactions_person_date on interactions (person_id, date desc);
+
+-- Free-form notes about a person or a company.
+create table if not exists notes (
+    id         bigint generated always as identity primary key,
+    person_id  bigint references people (id) on delete cascade,
+    company_id bigint references companies (id) on delete cascade,
+    text       text not null,
+    created_at timestamptz not null default now()
+);
+
+-- Job and internship applications (filled in by part e).
+create table if not exists applications (
+    id                 bigint generated always as identity primary key,
+    company_id         bigint references companies (id) on delete set null,
+    role               text not null,
+    location           text,
+    status             text not null default 'applied' check (status in
+        ('applied', 'assessment', 'interview', 'offer', 'rejected', 'withdrawn', 'ghosted')),
+    applied_date       date,
+    last_update_date   date,
+    next_step          text,
+    next_step_due      date,
+    portal_link        text,
+    source_message_ids text[] not null default '{}',
+    created_at         timestamptz not null default now()
+);
+
+-- One briefing per day, saved by the morning run so the app can show it.
+create table if not exists briefings (
+    id         bigint generated always as identity primary key,
+    date       date not null unique,
+    subject    text not null,
+    text       text not null,
+    emailed    boolean not null default false,
+    created_at timestamptz not null default now()
+);
+
+-- Snoozed tasks stay hidden (from the briefing and app) until this date.
+alter table tasks add column if not exists snoozed_until date;
+
+alter table companies    enable row level security;
+alter table interactions enable row level security;
+alter table notes        enable row level security;
+alter table applications enable row level security;
+alter table briefings    enable row level security;
+
+-- ============================================================================
 -- Security
 -- ============================================================================
 

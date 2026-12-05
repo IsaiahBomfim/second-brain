@@ -6,6 +6,7 @@
     python main.py --importance "Debayan" 3   set someone's importance (1-3)
     python main.py --contacted "Debayan"      log that you talked today (coffee chat, call...)
     python main.py --backfill-people          build people from messages already saved
+    python main.py --backfill-network         people + companies + interactions from saved data
 """
 
 import re
@@ -13,7 +14,9 @@ from datetime import date
 
 import db as dbmod
 from briefing import fmt_day, fmt_time
+from network import backfill_network, log_interaction
 from people import all_contacts_backfill, days_since
+from warmth import score_people
 
 
 # ---------------------------------------------------------------------------
@@ -52,7 +55,10 @@ def _task_row(task, today):
         when = f"OVERDUE {(today - due).days}d" if due < today else fmt_day(due)
     if task.get("event_time"):
         when += f" {fmt_time(task['event_time'])}"
-    return f"#{task['id']:<5} {when:<16} {task['title']} ({task['source']})"
+    snoozed = ""
+    if task.get("snoozed_until") and date.fromisoformat(task["snoozed_until"]) > today:
+        snoozed = f"  [snoozed until {fmt_day(date.fromisoformat(task['snoozed_until']))}]"
+    return f"#{task['id']:<5} {when:<16} {task['title']} ({task['source']}){snoozed}"
 
 
 def list_tasks(db, today):
@@ -80,9 +86,13 @@ def done_tasks(db, query, today):
         print("Nothing changed.")
         return
     dbmod.mark_done(db, [t["id"] for t in matches])
-    contacted = {t["person_id"] for t in matches
-                 if t.get("person_id") and t.get("action") in ("reply", "accept_connection")}
+    replied = {t["person_id"] for t in matches if t.get("person_id") and t.get("action") == "reply"}
+    connected = {t["person_id"] for t in matches
+                 if t.get("person_id") and t.get("action") == "accept_connection"}
+    contacted = replied | connected
     dbmod.set_last_contact(db, contacted, today.isoformat())
+    log_interaction(db, replied, "reply_sent", "Replied", today.isoformat())
+    log_interaction(db, connected, "connection", "Accepted connection request", today.isoformat())
     print("Done." + (f" Logged today as last contact for {len(contacted)} person(s)." if contacted else ""))
 
 
@@ -94,7 +104,8 @@ def _person_row(p, today):
     silent = days_since(p, today)
     last = f"{silent}d ago" if silent is not None else "never"
     company = f" ({p['company']})" if p.get("company") else ""
-    return f"#{p['id']:<5} {'★' * (p.get('importance') or 1):<4} {last:<10} {p['name']}{company}"
+    warmth = f"{p['warmth']:>3} {p['warmth_band']:<7}" if "warmth" in p else ""
+    return f"#{p['id']:<5} {'★' * (p.get('importance') or 1):<4} {warmth} {last:<10} {p['name']}{company}"
 
 
 def list_people(db, today):
@@ -102,8 +113,9 @@ def list_people(db, today):
     if not people:
         print("No people yet. Run --backfill-people, or wait for the next briefing.")
         return
-    people.sort(key=lambda p: (-(p.get("importance") or 1), p["name"].lower()))
-    print("ID     IMP  LAST       NAME")
+    score_people(people, dbmod.load_interactions(db), today)
+    people.sort(key=lambda p: (-(p.get("importance") or 1), -p["warmth"]))
+    print("ID     IMP  WARMTH      LAST       NAME")
     for p in people:
         print(_person_row(p, today))
 
@@ -136,9 +148,16 @@ def log_contact(db, query, today):
     person = _pick_person(db, query, today)
     if person and _confirm(f"Log today as your last contact with {person['name']}?"):
         dbmod.set_last_contact(db, [person["id"]], today.isoformat())
+        log_interaction(db, [person["id"]], "other", "Logged contact (terminal)", today.isoformat())
         print("Done.")
 
 
 def backfill_people(db):
     people_count, linked = all_contacts_backfill(db)
     print(f"Matched messages to {people_count} people; linked {linked} task(s).")
+
+
+def backfill_network_cmd(db):
+    print("Building people, companies and interactions from saved data...")
+    for label, count in backfill_network(db).items():
+        print(f"  {label:<28} {count}")

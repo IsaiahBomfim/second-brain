@@ -16,6 +16,7 @@ from zoneinfo import ZoneInfo
 import anthropic
 
 import db as dbmod
+from warmth import score_people
 from config import (
     COLD_AFTER_DAYS, COLD_MIN_IMPORTANCE, RECONNECT_MAX, RECONNECT_REPEAT_DAYS,
     TIMEZONE, TRIAGE_MODEL,
@@ -118,7 +119,7 @@ def record_contacts(db, messages):
                 "email": email,
                 "company": m.get("company"),
                 "how_we_met": f"First message via {source}, {date.fromisoformat(contact_date):%b %Y}",
-                "notes": m.get("sender_role"),
+                "role": m.get("sender_role"),
                 "last_contact_date": contact_date,
                 "importance": importance,
             })
@@ -133,8 +134,8 @@ def record_contacts(db, messages):
                 person["importance"] = updates["importance"] = importance
             if email and not person.get("email"):
                 person["email"] = updates["email"] = email
-            if m.get("sender_role") and not person.get("notes"):
-                person["notes"] = updates["notes"] = m["sender_role"]
+            if m.get("sender_role") and m["sender_role"] != person.get("role"):
+                person["role"] = updates["role"] = m["sender_role"]      # newest role wins
 
         if email:
             by_email[email] = person
@@ -168,12 +169,14 @@ def days_since(person, today):
     return (today - date.fromisoformat(last)).days if last else None
 
 
-def going_cold(people, today):
+def going_cold(people, today, interactions=()):
     """Important people you haven't heard from in COLD_AFTER_DAYS+ days.
 
-    Skips anyone already shown in the last RECONNECT_REPEAT_DAYS days, and returns
-    at most RECONNECT_MAX, most important and longest-silent first.
+    Ranked by importance x coldness (100 - warmth score), so a key contact who has
+    gone quiet comes before a casual one. Skips anyone already shown in the last
+    RECONNECT_REPEAT_DAYS days and returns at most RECONNECT_MAX.
     """
+    score_people(people, list(interactions), today)
     cold = []
     for p in people:
         if (p.get("importance") or 1) < COLD_MIN_IMPORTANCE:
@@ -185,8 +188,7 @@ def going_cold(people, today):
         if nudged and (today - date.fromisoformat(nudged)).days < RECONNECT_REPEAT_DAYS:
             continue
         cold.append(p)
-    # Never-contacted (None) sorts as the longest silence.
-    cold.sort(key=lambda p: (-(p.get("importance") or 1), -(days_since(p, today) or 10**6)))
+    cold.sort(key=lambda p: -(p.get("importance") or 1) * (100 - p["warmth"]))
     return cold[:RECONNECT_MAX]
 
 
@@ -233,7 +235,8 @@ def check_in_lines(cold, last_summaries, today):
         details.append(
             f'<person person_id="{p["id"]}">\n'
             f"Name: {p['name']}\nCompany: {p.get('company') or 'unknown'}\n"
-            f"Who they are: {p.get('notes') or 'unknown'}\n"
+            f"Who they are: {p.get('role') or 'unknown'}\n"
+            f"Your notes: {p.get('notes') or 'none'}\n"
             f"How we met: {p.get('how_we_met') or 'unknown'}\n"
             f"Last contact: {f'{silent} days ago' if silent is not None else 'unknown'}\n"
             f"Last message from them: {last_summaries.get(p['id']) or 'unknown'}\n"
@@ -266,12 +269,14 @@ def check_in_lines(cold, last_summaries, today):
 
 def reconnect_list(db, today):
     """Going-cold people for the briefing: [{id, name, company, days_since, check_in_line}]."""
-    cold = going_cold(dbmod.load_people(db), today)
+    cold = going_cold(dbmod.load_people(db), today, dbmod.load_interactions(db))
     lines = check_in_lines(cold, dbmod.last_message_summaries(db, [p["id"] for p in cold]), today)
     return [{
         "id": p["id"],
         "name": p["name"],
         "company": p.get("company"),
         "days_since": days_since(p, today),
+        "warmth": p["warmth"],
+        "warmth_band": p["warmth_band"],
         "check_in_line": lines.get(p["id"]) or _fallback_line(p),
     } for p in cold]

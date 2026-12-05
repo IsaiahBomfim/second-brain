@@ -73,6 +73,9 @@ def build_briefing(tasks, recent, today, failed=0, reconnect=()):
     reconnect: people going cold (filled in by stage 6)
     """
     week_end = today + timedelta(days=7)
+    # Snoozed tasks stay out of the briefing until their snooze date.
+    tasks = [t for t in tasks
+             if not t.get("snoozed_until") or date.fromisoformat(t["snoozed_until"]) <= today]
     connections = [t for t in tasks if t.get("action") == "accept_connection"]
     dated = [t for t in tasks if t.get("action") != "accept_connection"]
 

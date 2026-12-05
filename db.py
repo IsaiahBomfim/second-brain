@@ -29,6 +29,20 @@ def get_db():
 # Reading
 # ---------------------------------------------------------------------------
 
+PAGE_SIZE = 1000  # Supabase returns at most 1,000 rows per request
+
+
+def _all_rows(build_query):
+    """Fetch every row, 1,000 at a time. build_query() must return a fresh query."""
+    rows, start = [], 0
+    while True:
+        page = build_query().range(start, start + PAGE_SIZE - 1).execute().data
+        rows += page
+        if len(page) < PAGE_SIZE:
+            return rows
+        start += PAGE_SIZE
+
+
 def existing_gmail_ids(db, gmail_ids):
     """Return the subset of gmail_ids that are already in the messages table."""
     found = set()
@@ -229,7 +243,7 @@ def mark_done(db, task_ids):
 # ---------------------------------------------------------------------------
 
 def load_people(db):
-    return db.table("people").select("*").execute().data
+    return _all_rows(lambda: db.table("people").select("*").order("id"))
 
 
 def insert_person(db, row):
@@ -275,7 +289,7 @@ def link_tasks_to_people(db, person_by_gmail):
 
 def all_messages_for_contacts(db):
     """Every saved message, with just the columns people.record_contacts() needs."""
-    return db.table("messages").select(CONTACT_COLUMNS).execute().data
+    return _all_rows(lambda: db.table("messages").select(CONTACT_COLUMNS + ", person_id, summary").order("id"))
 
 
 def last_message_summaries(db, person_ids):
@@ -288,3 +302,48 @@ def last_message_summaries(db, person_ids):
     for r in sorted(rows, key=lambda r: r["received_at"]):
         latest[r["person_id"]] = r["summary"]
     return latest
+
+
+# ---------------------------------------------------------------------------
+# Companies, interactions, briefings
+# ---------------------------------------------------------------------------
+
+def load_companies(db):
+    return _all_rows(lambda: db.table("companies").select("*").order("id"))
+
+
+def insert_company(db, row):
+    return db.table("companies").insert(row).execute().data[0]
+
+
+def update_company(db, company_id, changes):
+    db.table("companies").update(changes).eq("id", company_id).execute()
+
+
+def load_interactions(db):
+    return _all_rows(lambda: db.table("interactions")
+                     .select("id, person_id, company_id, type, date, summary").order("id"))
+
+
+def existing_interaction_sources(db, gmail_ids):
+    """Which of these Gmail ids already have an interaction."""
+    found = set()
+    for start in range(0, len(gmail_ids), 100):
+        chunk = gmail_ids[start:start + 100]
+        rows = (db.table("interactions").select("source_message_id")
+                .in_("source_message_id", chunk).execute().data)
+        found.update(r["source_message_id"] for r in rows)
+    return found
+
+
+def insert_interactions(db, rows):
+    for start in range(0, len(rows), 500):
+        db.table("interactions").insert(rows[start:start + 500]).execute()
+
+
+def save_briefing(db, day, subject, text, emailed):
+    """One row per day; running again the same day replaces it."""
+    db.table("briefings").upsert(
+        {"date": day, "subject": subject, "text": text, "emailed": emailed},
+        on_conflict="date",
+    ).execute()
