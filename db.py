@@ -232,6 +232,17 @@ def save_tasks(db, emails, results, person_by_gmail=None):
     return len(created), len(updated_ids)
 
 
+def upsert_task(db, row):
+    """Insert a task, or update the open task with the same merge_key.
+    Returns (task_id, created)."""
+    existing = (db.table("tasks").select("id").eq("merge_key", row["merge_key"])
+                .eq("status", "open").execute().data)
+    if existing:
+        db.table("tasks").update(row).eq("id", existing[0]["id"]).execute()
+        return existing[0]["id"], False
+    return db.table("tasks").insert(row).execute().data[0]["id"], True
+
+
 def mark_done(db, task_ids):
     """Set status = 'done' on the given task ids."""
     if task_ids:
@@ -323,6 +334,24 @@ def update_company(db, company_id, changes):
 def load_interactions(db):
     return _all_rows(lambda: db.table("interactions")
                      .select("id, person_id, company_id, type, date, summary").order("id"))
+
+
+APPLICATION_COLUMNS = ("id, company_id, role, location, status, applied_date, last_update_date, "
+                       "next_step, next_step_due, portal_link")
+
+
+def load_applications(db):
+    return _all_rows(lambda: db.table("applications").select(APPLICATION_COLUMNS).order("id"))
+
+
+def load_notes(db, person_id):
+    """A person's notes, newest first."""
+    return (db.table("notes").select("id, text, created_at").eq("person_id", person_id)
+            .order("created_at", desc=True).execute().data)
+
+
+def insert_note(db, person_id, company_id, text):
+    db.table("notes").insert({"person_id": person_id, "company_id": company_id, "text": text}).execute()
 
 
 def existing_interaction_sources(db, gmail_ids):

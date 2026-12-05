@@ -13,7 +13,10 @@ from webapp import data
 ACTION_ICONS = {"reply": "💬", "accept_connection": "🤝", "event": "📅", "todo": "📝", "read": "📖"}
 PRIORITY_DOTS = {"high": "🔴", "medium": "🟡", "low": "⚪", "ignore": "⚪"}
 PRIORITY_RANK = {"high": 0, "medium": 1, "low": 2, "ignore": 3}
-SOURCE_LABELS = {"linkedin": "LinkedIn", "school": "School", "applications": "Applications"}
+SOURCE_LABELS = {"linkedin": "LinkedIn", "school": "School", "applications": "Applications",
+                 "chat": "Chats"}
+# Warmth bands as Streamlit markdown colors (same feel as WARMTH_BANDS in config.py).
+BAND_COLORS = {"hot": "orange", "warm": "yellow", "cooling": "green", "cold": "blue", "frozen": "gray"}
 
 
 def safe(text):
@@ -26,6 +29,45 @@ def safe(text):
     # A zero-width space stops bare web addresses from being auto-linked.
     text = re.sub(r"(?i)(https?|ftp)://", "\\1:\u200b//", text).replace("www.", "www\u200b.")
     return re.sub(r"([\\`*_{}\[\]()#+\-.!|~>:$])", r"\\\1", text)
+
+
+def page_header(title):
+    """Page title with a 🔄 refresh button next to it."""
+    with st.container(horizontal=True, vertical_alignment="center"):
+        st.title(title)
+        if st.button("", icon=":material/refresh:", key="refresh",
+                     help="Refresh (data is cached for 1 minute)"):
+            data.refresh()
+            st.rerun()
+
+
+def stars(level):
+    level = level or 1
+    return "★" * level + "☆" * (3 - level)
+
+
+def warmth_dot(person):
+    """A colored dot plus the band name, e.g. ':blue[●] cold'."""
+    band = person.get("warmth_band") or "frozen"
+    return f":{BAND_COLORS.get(band, 'gray')}[●] {band}"
+
+
+def company_name(person, companies_by_id):
+    """The tidy company name if the person is linked to a company, else what we saved."""
+    company = companies_by_id.get(person.get("company_id")) if person.get("company_id") else None
+    return (company or {}).get("name") or person.get("company")
+
+
+def short_date(day, today):
+    """'Mon 12/7', with the year added for dates not in this year ('Mon 12/7/25')."""
+    return fmt_day(day) if day.year == today.year else f"{fmt_day(day)}/{day.year % 100:02d}"
+
+
+def days_ago(day_iso, today):
+    if not day_iso:
+        return "never"
+    n = (today - date.fromisoformat(day_iso)).days
+    return "today" if n == 0 else ("yesterday" if n == 1 else f"{n}d ago")
 
 
 def source_label(source):
@@ -106,8 +148,12 @@ def _wake(task):
 # Cards
 # ---------------------------------------------------------------------------
 
-def task_card(task, today, people_by_id, compact=False):
-    """One task as a bordered card with ✅ Done, ⏰ Snooze, ↗ Open (and a copyable opener)."""
+def task_card(task, today, people_by_id, compact=False, in_dialog=False):
+    """One task as a bordered card with ✅ Done, ⏰ Snooze, ↗ Open (and a copyable opener).
+
+    in_dialog=True: buttons act directly (not as callbacks), then rerun the whole page
+    so the pop-up closes and the calendar behind it updates.
+    """
     person = people_by_id.get(task.get("person_id")) or {}
     icon = ACTION_ICONS.get(task.get("action"), "•")
     dot = PRIORITY_DOTS.get(task.get("priority"), "")
@@ -131,18 +177,25 @@ def task_card(task, today, people_by_id, compact=False):
                 # st.code has a built-in copy button: that's the 📋 Copy.
                 st.code(task["reply_opener"], language=None, wrap_lines=True)
 
+        def button(label, key, action, args, **kwargs):
+            if not in_dialog:
+                st.button(label, key=key, on_click=action, args=args, **kwargs)
+            elif st.button(label, key=key, **kwargs):
+                action(*args)
+                st.rerun()   # closes the pop-up and redraws the page behind it
+
         with st.container(horizontal=True, gap="small"):
-            st.button("✅ Done", key=f"done_{task['id']}", on_click=_done, args=(task,))
+            button("✅ Done", f"done_{task['id']}", _done, (task,))
             with st.popover("⏰ Snooze"):
-                st.button("1 day", key=f"s1_{task['id']}", on_click=_snooze,
-                          args=(task, today + timedelta(days=1)), width="stretch")
-                st.button("3 days", key=f"s3_{task['id']}", on_click=_snooze,
-                          args=(task, today + timedelta(days=3)), width="stretch")
+                button("1 day", f"s1_{task['id']}", _snooze, (task, today + timedelta(days=1)),
+                       width="stretch")
+                button("3 days", f"s3_{task['id']}", _snooze, (task, today + timedelta(days=3)),
+                       width="stretch")
                 pick_key = f"spick_{task['id']}"
                 st.date_input("Until", value=today + timedelta(days=7), min_value=today + timedelta(days=1),
                               key=pick_key, format="MM/DD/YYYY")
-                st.button("Snooze until date", key=f"sd_{task['id']}", on_click=_snooze_picked,
-                          args=(task, pick_key), width="stretch")
+                button("Snooze until date", f"sd_{task['id']}", _snooze_picked, (task, pick_key),
+                       width="stretch")
             link = open_link(task)
             if link:
                 st.link_button("↗ Open", link)
@@ -163,14 +216,10 @@ def _reached_out(person):
 def reconnect_card(person):
     """A going-cold person with a copyable check-in line and a 'Reached out' button."""
     with st.container(border=True):
-        color = person.get("warmth_color", "#8c8c8c")
         quiet = f"{person['days_since']} days quiet" if person.get("days_since") is not None else "no contact logged"
         company = f" · {safe(person['company'])}" if person.get("company") else ""
-        st.markdown(
-            f"<span style='color:{html.escape(color)}'>●</span> **{safe(person['name'])}**{company}",
-            unsafe_allow_html=True,
-        )
-        st.caption(f"{quiet} · warmth {person.get('warmth', '?')}")
+        st.markdown(f"**{safe(person['name'])}**{company}")
+        st.caption(f"{quiet} · warmth {person.get('warmth', '?')} {warmth_dot(person)}")
         if person.get("check_in_line"):
             st.code(person["check_in_line"], language=None, wrap_lines=True)
         st.button("✅ Reached out", key=f"reach_{person['id']}", on_click=_reached_out, args=(person,))

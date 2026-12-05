@@ -11,11 +11,7 @@ from webapp import cards, data
 today = data.today()
 
 # ---- Header ---------------------------------------------------------------
-with st.container(horizontal=True, vertical_alignment="center"):
-    st.title("Today")
-    if st.button("🔄", help="Refresh (data is cached for 1 minute)"):
-        data.refresh()
-        st.rerun()
+cards.page_header("Today")
 st.caption(f"{today:%A, %B} {today.day}")
 
 tasks = data.open_tasks()
@@ -84,7 +80,7 @@ if saved:
         p = people_by_id.get(r["id"])
         if p and p.get("last_contact_date") == today.isoformat():
             continue   # you already reached out today
-        reconnect.append({**r, **({"warmth": p["warmth"], "warmth_color": p["warmth_color"]} if p else {})})
+        reconnect.append({**r, **({"warmth": p["warmth"], "warmth_band": p["warmth_band"]} if p else {})})
 else:
     cold = going_cold([dict(p) for p in data.people()], today, data.interactions())
     reconnect = [{**p, "days_since": (today - date.fromisoformat(p["last_contact_date"])).days

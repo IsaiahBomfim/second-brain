@@ -27,7 +27,27 @@ def snooze_task(db, task_id, until):
     ).eq("id", task_id).execute()
 
 
-def log_contact(db, person_id, today, kind="other", summary="Logged contact"):
-    """Record that you were in touch with someone today."""
-    dbmod.set_last_contact(db, [person_id], today.isoformat())
-    log_interaction(db, [person_id], kind, summary, today.isoformat())
+def log_contact(db, person_id, day, kind="other", summary="Logged contact"):
+    """Record that you were in touch with someone on `day` (usually today).
+    Logging an older contact never moves last_contact_date backwards."""
+    row = db.table("people").select("last_contact_date").eq("id", person_id).execute().data
+    current = row[0]["last_contact_date"] if row else None
+    if not current or current < day.isoformat():
+        dbmod.set_last_contact(db, [person_id], day.isoformat())
+    log_interaction(db, [person_id], kind, summary, day.isoformat())
+
+
+def set_importance(db, person_id, level):
+    """1 = normal, 2 = important, 3 = key contact."""
+    dbmod.update_person(db, person_id, {"importance": int(level)})
+
+
+def add_note(db, person_id, company_id, text):
+    dbmod.insert_note(db, person_id, company_id, text.strip())
+
+
+def finish_next_step(db, application_id, today):
+    """Clear an application's next step once you've done it (it leaves the calendar)."""
+    db.table("applications").update(
+        {"next_step": None, "next_step_due": None, "last_update_date": today.isoformat()}
+    ).eq("id", application_id).execute()

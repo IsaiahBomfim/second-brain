@@ -135,6 +135,19 @@ def refresh_companies(db):
     return created, linked
 
 
+def link_company(db, person_id, company):
+    """Link one person to their company row (creating it if needed). Returns the company id.
+    No Claude call: the morning run's refresh_companies() fills in the industry."""
+    key = _resolve_key(company)
+    if not key:
+        return None
+    found = db.table("companies").select("id").eq("name_key", key).execute().data
+    company_id = found[0]["id"] if found else \
+        dbmod.insert_company(db, {"name": display_name(company), "name_key": key})["id"]
+    dbmod.update_person(db, person_id, {"company_id": company_id})
+    return company_id
+
+
 # ---------------------------------------------------------------------------
 # Interactions
 # ---------------------------------------------------------------------------

@@ -115,9 +115,14 @@ If a run fails, GitHub emails you. Open the run in the **Actions** tab to see th
 
 ## The web app (running locally)
 
-A private Streamlit app (`app.py` + `pages/`) is your home base: Today's tasks with
-✅ Done / ⏰ Snooze / ↗ Open buttons, the latest briefing, and who to reconnect with.
-Only your Google account can log in.
+A private Streamlit app (`app.py` + `app_pages/`) is your home base: Today's tasks with
+✅ Done / ⏰ Snooze / ↗ Open buttons, the latest briefing, and who to reconnect with;
+a **Calendar** of due dates, events and application deadlines; and **People**, with a
+page per person (notes, timeline, open tasks, check-in line, and buttons to set
+importance, add a note or log contact); and **Log a chat**, a quick form for coffee
+chats, calls and events that creates a thank-you task (with a message Claude writes
+from your notes), a 4-week follow-up, and a task for anything you promised. Only
+your Google account can log in.
 
 1. **Create a Google login client for the app.** This is a different client from
    `credentials.json`.
@@ -133,6 +138,7 @@ Only your Google account can log in.
    python -c "import secrets; print(secrets.token_hex(32))"
    ```
    Fill in `ALLOWED_EMAIL`, `SUPABASE_URL`, `SUPABASE_KEY`, and the `[auth]` section.
+   (`ANTHROPIC_API_KEY`, used by Log a chat, is read from `.env` when running locally.)
    Use the printed random string as `cookie_secret`. `secrets.toml` is gitignored.
 3. **Run it:**
    ```bash

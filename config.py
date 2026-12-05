@@ -67,3 +67,13 @@ WARMTH_BANDS = [
 # Industries Claude picks from when a new company appears.
 INDUSTRIES = ["Sports", "Data & Analytics", "AI", "Finance", "Tech", "Consulting",
               "Healthcare", "Education", "Media", "Retail", "Government", "Other"]
+
+# --- LOG A CHAT: automatic follow-up tasks ---
+# Claude writes the thank-you and follow-up messages and spots your promises.
+CHAT_MODEL = "claude-haiku-5-5"
+# "Send thank-you to <Name>": due this many days after the chat (high priority).
+THANK_YOU_DUE_DAYS = 1
+# "Follow up with <Name>": due this many days after the chat (4 weeks).
+FOLLOW_UP_DUE_DAYS = 28
+# Things you promised ("send trade dashboard") with no date in your notes are due in this many days.
+PROMISE_DUE_DAYS = 3

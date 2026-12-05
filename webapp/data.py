@@ -5,13 +5,18 @@ and Supabase isn't hit on every click. Every write clears the cache, so you see
 your change right away. The 🔄 button calls refresh().
 """
 
+import os
 from datetime import datetime
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
+import anthropic
 import streamlit as st
+from dotenv import load_dotenv
 from supabase import create_client
 
 import actions
+import chats
 import db as dbmod
 from config import TIMEZONE
 from warmth import score_people
@@ -23,6 +28,24 @@ CACHE_SECONDS = 60
 def client():
     """One Supabase connection for the whole app, using Streamlit secrets."""
     return create_client(st.secrets["SUPABASE_URL"], st.secrets["SUPABASE_KEY"])
+
+
+# Locally, the app can use the same ANTHROPIC_API_KEY as the terminal commands (.env).
+# On Streamlit Cloud there's no .env, so the key must be in the app's Secrets.
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+
+
+def claude():
+    """Claude client for LOG A CHAT, or None if there's no ANTHROPIC_API_KEY in
+    .streamlit/secrets.toml or .env (then the messages fall back to simple templates).
+    Looked up on every save, so adding the key works without restarting the app."""
+    key = st.secrets.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_API_KEY")
+    return _claude_client(key) if key else None
+
+
+@st.cache_resource
+def _claude_client(key):
+    return anthropic.Anthropic(api_key=key)
 
 
 def today():
@@ -67,6 +90,16 @@ def latest_briefing():
     return rows[0] if rows else None
 
 
+@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+def applications():
+    return dbmod.load_applications(client())
+
+
+@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+def person_notes(person_id):
+    return dbmod.load_notes(client(), person_id)
+
+
 def people_by_id():
     return {p["id"]: p for p in people()}
 
@@ -89,6 +122,37 @@ def snooze_task(task_id, until):
     refresh()
 
 
-def log_contact(person_id, summary="Logged contact (app)"):
-    actions.log_contact(client(), person_id, today(), summary=summary)
+def log_contact(person_id, summary="Logged contact (app)", kind="other", day=None):
+    actions.log_contact(client(), person_id, day or today(), kind=kind, summary=summary)
     refresh()
+
+
+def set_importance(person_id, level):
+    actions.set_importance(client(), person_id, level)
+    refresh()
+
+
+def add_note(person_id, company_id, text):
+    actions.add_note(client(), person_id, company_id, text)
+    refresh()
+
+
+def finish_next_step(application_id):
+    actions.finish_next_step(client(), application_id, today())
+    refresh()
+
+
+def log_chat(person_id, new_name, company, role, kind, day, notes, thank_you, follow_up):
+    """Save a chat (with a new person if new_name is given) and create its follow-up tasks.
+    Returns (person, result) where result is what chats.save_chat() returns."""
+    db = client()
+    if new_name:
+        person = chats.find_or_create_person(db, new_name, company, role, kind, day)
+    else:
+        person = db.table("people").select("*").eq("id", person_id).execute().data[0]
+    company_name = (companies_by_id().get(person.get("company_id")) or {}).get("name") \
+        or person.get("company")
+    result = chats.save_chat(db, claude(), person, company_name, kind, day, notes, today(),
+                             thank_you=thank_you, follow_up=follow_up)
+    refresh()
+    return person, result

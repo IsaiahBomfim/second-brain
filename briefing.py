@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta
 
 from db import tidy_notes
 
-SOURCE_LABELS = {"linkedin": "LinkedIn", "school": "School"}
+SOURCE_LABELS = {"linkedin": "LinkedIn", "school": "School", "chat": "Chats"}
 
 
 def _label(source):
