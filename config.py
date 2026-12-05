@@ -12,9 +12,24 @@ SCOPES = [
 # newer_than:2d (not 1d) on purpose: GitHub's scheduler can start a run late, and a
 # 1-day window could then miss emails. Overlap is free, since already-seen emails
 # are skipped before Claude sees them.
+# Job-application emails: applicant-tracking systems, plus subjects about applications.
+# (Plain search terms, no time window: the source below and the backfill add their own.)
+APPLICATIONS_QUERY = (
+    "{from:(myworkday.com OR myworkdayjobs.com OR greenhouse.io OR greenhouse-mail.io "
+    "OR lever.co OR ashbyhq.com OR icims.com OR smartrecruiters.com OR joinhandshake.com "
+    "OR hirevue.com OR hackerrank.com OR codesignal.com) "
+    'subject:("your application" OR "application received" OR "thank you for applying" '
+    'OR "thanks for applying" OR "application status" OR "application update" OR interview '
+    'OR assessment OR "next steps" OR "offer letter" OR "job offer")}'
+)
+
 SOURCES = [
     {"name": "linkedin", "query": "from:linkedin.com newer_than:2d"},
     {"name": "school", "query": "label:School newer_than:2d"},
+    # LinkedIn and School emails are already covered above (and still checked for
+    # application updates), so they're left out here. Promotions are mostly ads.
+    {"name": "applications",
+     "query": f"newer_than:2d -from:linkedin.com -label:School -category:promotions {APPLICATIONS_QUERY}"},
 ]
 
 # Safety cap so one noisy day can't blow up the Claude bill later.
@@ -77,3 +92,14 @@ THANK_YOU_DUE_DAYS = 1
 FOLLOW_UP_DUE_DAYS = 28
 # Things you promised ("send trade dashboard") with no date in your notes are due in this many days.
 PROMISE_DUE_DAYS = 3
+
+# --- Job applications ---
+# An application with no news for this many days is marked "ghosted".
+GHOSTED_AFTER_DAYS = 30
+# "Waiting" on the Applications page: still "applied" with no update for this many days.
+WAITING_DAYS = 14
+# --backfill-applications reads at most this many emails.
+BACKFILL_MAX_EMAILS = 300
+# Claude Haiku 5.5 prices (dollars per million tokens), for the backfill cost estimate.
+PRICE_INPUT_PER_M = 0.10
+PRICE_OUTPUT_PER_M = 0.50

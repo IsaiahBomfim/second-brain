@@ -17,6 +17,9 @@ def complete_tasks(db, tasks, today):
     dbmod.set_last_contact(db, replied | connected, day)
     log_interaction(db, replied, "reply_sent", "Replied", day)
     log_interaction(db, connected - replied, "connection", "Accepted connection request", day)
+    # Finishing "Fidelity assessment" also finishes that application's next step.
+    for app_id in {t["application_id"] for t in tasks if t.get("application_id")}:
+        finish_next_step(db, app_id, today)
     return len(replied | connected)
 
 

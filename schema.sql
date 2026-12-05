@@ -183,6 +183,28 @@ alter table briefings add column if not exists reconnect jsonb not null default 
 -- Snoozed tasks stay hidden (from the briefing and app) until this date.
 alter table tasks add column if not exists snoozed_until date;
 
+-- ============================================================================
+-- Part e: job applications
+-- ============================================================================
+
+-- What triage found about job applications in each email.
+alter table messages add column if not exists is_application_update boolean;
+alter table messages add column if not exists application_company text;
+alter table messages add column if not exists application_role text;
+alter table messages add column if not exists application_status text;
+alter table messages add column if not exists next_step text;
+alter table messages add column if not exists next_step_due date;
+alter table messages add column if not exists portal_link text;
+
+-- The furthest an application got (applied < assessment < interview < offer), so
+-- "interview rate" still counts an interview that later ended in a rejection.
+alter table applications add column if not exists furthest_status text not null default 'applied';
+create index if not exists applications_company on applications (company_id);
+
+-- Notes can be about an application, and tasks can belong to one (an assessment, an interview).
+alter table notes add column if not exists application_id bigint references applications (id) on delete cascade;
+alter table tasks add column if not exists application_id bigint references applications (id) on delete set null;
+
 alter table companies    enable row level security;
 alter table interactions enable row level security;
 alter table notes        enable row level security;

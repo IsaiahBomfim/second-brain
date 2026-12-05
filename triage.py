@@ -16,13 +16,17 @@ from config import (
 )
 
 PRIORITIES = {"high", "medium", "low", "ignore"}
+APPLICATION_STATUSES = {"applied", "assessment", "interview", "offer", "rejected", "withdrawn"}
+APPLICATION_FIELDS = ("application_company", "application_role", "application_status",
+                      "next_step", "next_step_due", "portal_link")
 ACTIONS = {"reply", "accept_connection", "event", "todo", "read", "none"}
 
 # The prompt is a template: <<TARGET_COMPANIES>> and <<TARGET_FIELDS>> get filled in
 # from config.py below, so editing those lists changes Claude's rules automatically.
 _PROMPT_TEMPLATE = """You triage email for a college student. Each email came from one
-of two sources, LinkedIn (notification emails) or school (their university inbox).
-For every email, return what the student needs to know and what they should do.
+of three sources: LinkedIn (notification emails), school (their university inbox), or
+applications (job-application systems like Workday and Greenhouse, and recruiting
+emails). For every email, return what the student needs to know and what they should do.
 
 Choosing the action (pick the ONE that matters most):
 - "reply": the student should write back to a person.
@@ -56,7 +60,9 @@ Rules for LinkedIn:
   automated LinkedIn noise: priority "ignore", action "none".
 - Anything sent by LinkedIn itself rather than a person (surveys, feedback requests,
   promos, Premium offers, product or feature announcements, tips): priority
-  "ignore", action "none". Never make these a "todo" or "event".
+  "ignore", action "none". Never make these a "todo" or "event". The one exception:
+  LinkedIn emails about the student's OWN job applications ("Your application was
+  sent to X", "X viewed your application") are application updates (see below).
 
 Rules for school:
 - Professors, TAs, advisors, and anything mentioning a deadline, assignment, meeting,
@@ -76,6 +82,36 @@ To-dos (action "todo"):
 - due_date is the real deadline (YYYY-MM-DD). If none is given, pick a sensible one
   (2-3 days for high priority, about a week otherwise).
 - prep_notes lists anything needed to do it (links to find, documents to have), or [].
+
+Job applications (is_application_update):
+- true when the email is about a job or internship the student APPLIED to: application
+  received, assessment or coding test invite, interview invite or scheduling, offer,
+  rejection, status change, or the student withdrawing. Also recruiting emails from a
+  school career office about the student's own application.
+- false for job alerts and recommendations, recruiters pitching a role the student
+  hasn't applied to (that's a normal "reply"), career fair promos, and newsletters.
+  When false, every application_* field, next_step, next_step_due and portal_link is null.
+- application_company: the HIRING company, never the system that sent it (not Workday,
+  Greenhouse, Handshake or LinkedIn). application_role: the job title as written
+  ("Data Analyst Intern, Summer 2027"), or null if the email doesn't say.
+- application_status: where the application stands now: "applied" (received,
+  under review), "assessment" (test or assignment to do), "interview" (invited,
+  scheduling, or scheduled), "offer", "rejected", or "withdrawn".
+- next_step: what the student should do or expect next, under 8 words ("Complete
+  HackerRank test", "Pick an interview slot", "Interview Tue 3:30pm"), or null.
+  next_step_due: YYYY-MM-DD deadline or interview date, or null.
+- portal_link: the https link to the candidate portal or application status page if
+  the email shows one, otherwise null. Never a tracking or unsubscribe link.
+- Actions and priority for application updates:
+    * assessment: action "todo", task_title "<Company> assessment", due_date = its
+      deadline (about 5 days out if none given), priority "high".
+    * interview with a set date: action "event", task_title "<Company> interview",
+      with event_date/event_time; prep_notes like "research the team". Priority "high".
+    * interview to schedule: action "todo", task_title "Schedule <Company> interview",
+      due in 1-2 days, priority "high". If the recruiter asked a question, use "reply".
+    * offer: action "todo", task_title "Respond to <Company> offer", priority "high".
+    * received / under review: action "read", priority "low".
+    * rejected: action "read", priority "medium".
 
 Same event or to-do in several emails:
 - You'll be given the open events and to-dos already on the student's list. If an
@@ -115,7 +151,11 @@ Reply with ONLY a JSON object, no prose and no code fences, shaped like this:
    "suggested_reply_opener": "... or null",
    "task_title": "... or null", "event_date": "YYYY-MM-DD or null",
    "event_time": "HH:MM or null", "due_date": "YYYY-MM-DD or null",
-   "prep_notes": ["..."]}
+   "prep_notes": ["..."], "is_application_update": false,
+   "application_company": "... or null", "application_role": "... or null",
+   "application_status": "applied|assessment|interview|offer|rejected|withdrawn or null",
+   "next_step": "... or null", "next_step_due": "YYYY-MM-DD or null",
+   "portal_link": "https://... or null"}
 ]}
 Include exactly one result per email, using the gmail_id you were given."""
 
@@ -130,6 +170,7 @@ REQUIRED_KEYS = {
     "summary", "action",
     "needs_reply", "priority", "reply_by", "suggested_reply_opener",
     "task_title", "event_date", "event_time", "due_date", "prep_notes",
+    "is_application_update", *APPLICATION_FIELDS,
 }
 
 
@@ -198,6 +239,24 @@ def _check_result(i, r):
             p.append(f"results[{i}].{field} must be YYYY-MM-DD or null")
     if r["event_time"] is not None and not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", str(r["event_time"])):
         p.append(f'results[{i}].event_time must be 24-hour "HH:MM" or null')
+
+    if not isinstance(r["is_application_update"], bool):
+        p.append(f"results[{i}].is_application_update must be true or false")
+    elif r["is_application_update"]:
+        if not (isinstance(r["application_company"], str) and r["application_company"].strip()):
+            p.append(f"results[{i}].application_company is required for an application update")
+        if r["application_status"] not in APPLICATION_STATUSES:
+            p.append(f"results[{i}].application_status must be one of {sorted(APPLICATION_STATUSES)}")
+        for field in ("application_role", "next_step"):
+            if r[field] is not None and not isinstance(r[field], str):
+                p.append(f"results[{i}].{field} must be a string or null")
+        if r["next_step_due"] is not None and not _is_date(r["next_step_due"]):
+            p.append(f"results[{i}].next_step_due must be YYYY-MM-DD or null")
+        if r["portal_link"] is not None and not str(r["portal_link"]).startswith("https://"):
+            p.append(f"results[{i}].portal_link must start with https:// or be null")
+    else:
+        for f in APPLICATION_FIELDS:   # not worth a retry: just clear stray values
+            r[f] = None
 
     if action == "reply" and r["reply_by"] is None:
         p.append(f"results[{i}].reply_by is required when action is reply")

@@ -4,26 +4,34 @@
     python main.py --dry-run     # same, but prints the briefing instead of emailing it
     python main.py --days 7      # look back 7 days instead of the configured window
     python main.py --verbose     # also print Claude's triage JSON
+    python main.py --backfill-applications --days 120   # one-time: find past applications
 
 Task and people commands (database only, no email or Claude): see commands.py.
 """
 
 import argparse
 import json
+import math
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 
 import commands
-from briefing import build_briefing
-from config import SOURCES, TIMEZONE
+import triage as triage_mod
+from applications import mark_ghosted, record_applications
+from briefing import application_line, build_briefing
+from config import (
+    APPLICATIONS_QUERY, BACKFILL_MAX_EMAILS, PRICE_INPUT_PER_M, PRICE_OUTPUT_PER_M, SOURCES,
+    TIMEZONE, TRIAGE_BATCH_SIZE,
+)
 from db import (
-    existing_gmail_ids, get_db, load_open_tasks, mark_nudged, recent_messages,
-    save_briefing, save_messages, save_tasks,
+    APPLICATION_MESSAGE_FIELDS, application_checked_ids, existing_gmail_ids, get_db,
+    link_tasks_to_applications, load_open_tasks, mark_nudged, recent_messages, save_briefing,
+    save_messages, save_tasks, update_application_fields,
 )
 from network import record_message_interactions, refresh_companies
-from gmail_source import fetch_all, get_gmail_service, send_to_self
+from gmail_source import fetch_all, fetch_source, get_gmail_service, send_to_self
 from people import reconnect_list, record_contacts
 from triage import triage
 
@@ -50,6 +58,9 @@ def parse_args():
                       help="build the people table from messages already saved")
     cmds.add_argument("--backfill-network", action="store_true",
                       help="build people, companies and interactions from saved data (safe to re-run)")
+    cmds.add_argument("--backfill-applications", action="store_true",
+                      help="one-time: find job applications in the last --days days "
+                           "(default 120); shows the Claude cost and asks first")
     return parser.parse_args()
 
 
@@ -83,6 +94,9 @@ def main():
 
     if run_command(args, db, today):
         return
+    if args.backfill_applications:
+        backfill_applications(db, today, args.days or 120)
+        return
 
     service = get_gmail_service()
 
@@ -108,18 +122,27 @@ def main():
 
         saved_rows = save_messages(db, triaged_emails, results)
         person_by_gmail = record_contacts(db, saved_rows)
+        app_by_gmail, company_by_gmail, app_changes = record_applications(db, saved_rows)
         refresh_companies(db)                                     # new companies + industries
-        record_message_interactions(db, saved_rows, person_by_gmail)
+        record_message_interactions(db, saved_rows, person_by_gmail, company_by_gmail)
         created, updated = save_tasks(db, triaged_emails, results, person_by_gmail)
+        link_tasks_to_applications(db, app_by_gmail)
         print(f"\nSaved {len(saved_rows)} message(s) from {len(set(person_by_gmail.values()))} "
-              f"person(s); created {created} task(s), updated {updated}.")
+              f"person(s); created {created} task(s), updated {updated}; "
+              f"{len(set(app_by_gmail.values()))} application(s) updated.")
     else:
+        app_changes = []
         print("\nNothing new to triage.")
+
+    # Applications with no news for a month count as ghosted.
+    app_changes += mark_ghosted(db, today)
+    for c in app_changes:
+        print(f"  Application: {application_line(c)}")
 
     # 3. Build the briefing from everything still open in the database.
     reconnect = reconnect_list(db, today)
     subject, body = build_briefing(load_open_tasks(db), recent_messages(db), today,
-                                   failed=failed, reconnect=reconnect)
+                                   failed=failed, reconnect=reconnect, applications=app_changes)
 
     if args.dry_run:
         print("\n" + "=" * 60 + f"\nSubject: {subject}\n" + "=" * 60 + "\n" + body)
@@ -130,6 +153,86 @@ def main():
         # Only after a real send: don't show these people again for a week.
         mark_nudged(db, [p["id"] for p in reconnect], today.isoformat())
         print(f"\nBriefing emailed: {subject}")
+
+
+def estimate_cost(emails):
+    """Rough Claude cost of triaging these emails: (input tokens, output tokens, dollars).
+    About 4 characters per token; about 300 output tokens per email."""
+    batches = math.ceil(len(emails) / TRIAGE_BATCH_SIZE)
+    chars = sum(len(triage_mod._format_emails(emails[i:i + TRIAGE_BATCH_SIZE]))
+                for i in range(0, len(emails), TRIAGE_BATCH_SIZE))
+    input_tokens = batches * (len(triage_mod.SYSTEM_PROMPT) + 1500) // 4 + chars // 4
+    output_tokens = 300 * len(emails)
+    dollars = input_tokens / 1e6 * PRICE_INPUT_PER_M + output_tokens / 1e6 * PRICE_OUTPUT_PER_M
+    return input_tokens, output_tokens, dollars
+
+
+def backfill_applications(db, today, days):
+    """One-time: read the last `days` days of recruiting emails and build the
+    applications board. Emails already checked are skipped, so it's safe to re-run."""
+    service = get_gmail_service()
+    # The same recruiting query as the daily source, plus LinkedIn "your application
+    # was sent" emails and School recruiting emails (the daily run reads those through
+    # their own sources).
+    query = (f"newer_than:{days}d -category:promotions "
+             f"{APPLICATIONS_QUERY[:-1]} (from:linkedin.com subject:\"your application\")}}")
+    source = {"name": "applications", "query": query, "max": BACKFILL_MAX_EMAILS}
+    emails = fetch_source(service, source)
+    print(f"Found {len(emails)} recruiting email(s) in the last {days} days"
+          + (f" (capped at {BACKFILL_MAX_EMAILS})" if len(emails) >= BACKFILL_MAX_EMAILS else "") + ".")
+
+    checked = application_checked_ids(db, [e["gmail_id"] for e in emails])
+    emails = [e for e in emails if e["gmail_id"] not in checked]
+    if checked:
+        print(f"Skipping {len(checked)} already checked for applications.")
+    if not emails:
+        print("Nothing to do.")
+        return
+
+    input_tokens, output_tokens, dollars = estimate_cost(emails)
+    print(f"Claude will read {len(emails)} email(s): about {input_tokens:,} input + "
+          f"{output_tokens:,} output tokens, {f'about ${dollars:.2f}' if dollars >= 0.01 else 'under $0.01'} "
+          f"(estimate; triage retries can add a little).")
+    if not commands._confirm("Run it?"):
+        print("Cancelled. Nothing was sent to Claude.")
+        return
+
+    known = [t for t in load_open_tasks(db) if t.get("action") in ("event", "todo")]
+    results, failed = triage(emails, known)
+    email_by_id = {e["gmail_id"]: e for e in emails}
+    saved = existing_gmail_ids(db, list(email_by_id))
+    new_results = [r for r in results if r["gmail_id"] not in saved]
+    old_results = [r for r in results if r["gmail_id"] in saved]
+
+    # New emails: save them like the daily run does. Old ones: just add the new fields.
+    new_emails = [email_by_id[r["gmail_id"]] for r in new_results]
+    saved_rows = save_messages(db, new_emails, new_results)
+    person_by_gmail = record_contacts(db, saved_rows)
+    update_application_fields(db, old_results)
+    rows = saved_rows + [
+        {"gmail_id": r["gmail_id"], "source": email_by_id[r["gmail_id"]]["source"],
+         "received_at": email_by_id[r["gmail_id"]]["received_at"], "summary": r["summary"],
+         **{f: r.get(f) for f in APPLICATION_MESSAGE_FIELDS}}
+        for r in old_results
+    ]
+
+    app_by_gmail, company_by_gmail, changes = record_applications(db, rows)
+    refresh_companies(db)
+    record_message_interactions(db, rows, person_by_gmail, company_by_gmail)
+
+    # Tasks only for new emails whose date is still ahead (no tasks for last month's interview).
+    upcoming = [r for r in new_results
+                if (r.get("event_date") or r.get("due_date") or r.get("reply_by") or "") >= today.isoformat()]
+    created, updated = save_tasks(db, new_emails, upcoming, person_by_gmail)
+    link_tasks_to_applications(db, app_by_gmail)
+    ghosted = mark_ghosted(db, today)
+
+    print(f"\n{sum(bool(r.get('is_application_update')) for r in results)} application email(s); "
+          f"{len(set(app_by_gmail.values()))} application(s); {created} new task(s), {updated} updated.")
+    for c in changes + ghosted:
+        print(f"  {application_line(c)}")
+    if failed:
+        print(f"{failed} email(s) couldn't be triaged; run the command again to retry them.")
 
 
 if __name__ == "__main__":

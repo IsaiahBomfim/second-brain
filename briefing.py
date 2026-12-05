@@ -63,7 +63,20 @@ def _sort_key(task):
     return (task.get("due") or "9999", task.get("event_time") or "99:99")
 
 
-def build_briefing(tasks, recent, today, failed=0, reconnect=()):
+def application_line(change):
+    """'Fidelity · Data Analyst Intern → Interview', or 'New: ... (applied)'."""
+    what = f"{change['company']} · {change['role']}"
+    if change["from"] is None:
+        return f"New: {what} ({change['to']})"
+    return f"{what} → {change['to'].title()}"
+
+
+# Which application change goes in the subject line first.
+_SUBJECT_RANK = {"offer": 0, "interview": 1, "assessment": 2, "rejected": 3, "applied": 4,
+                 "withdrawn": 5, "ghosted": 6}
+
+
+def build_briefing(tasks, recent, today, failed=0, reconnect=(), applications=()):
     """Return (subject, body).
 
     tasks:     open task rows from the database
@@ -71,6 +84,8 @@ def build_briefing(tasks, recent, today, failed=0, reconnect=()):
     today:     a date (Eastern time)
     failed:    how many emails couldn't be triaged this run
     reconnect: people going cold (filled in by stage 6)
+    applications: application changes from this run (applications.record_applications
+                  and mark_ghosted): {"company", "role", "from", "to"}
     """
     week_end = today + timedelta(days=7)
     # Snoozed tasks stay out of the briefing until their snooze date.
@@ -107,7 +122,14 @@ def build_briefing(tasks, recent, today, failed=0, reconnect=()):
         out.append(f"Later: {len(later)} more (next: {later[0]['title']}, {fmt_day(_due(later[0]))})")
         out.append("")
 
-    # 3. People to reconnect with (stage 6 fills this in).
+    # 3. Job applications that moved (new ones, status changes, ghosted).
+    if applications:
+        out.append(f"APPLICATIONS ({len(applications)})")
+        for c in sorted(applications, key=lambda c: (c["from"] is None, _SUBJECT_RANK.get(c["to"], 9))):
+            out.append(f"• {application_line(c)}")
+        out.append("")
+
+    # 4. People to reconnect with (stage 6 fills this in).
     if reconnect:
         out.append(f"RECONNECT ({len(reconnect)})")
         for p in reconnect:
@@ -117,14 +139,14 @@ def build_briefing(tasks, recent, today, failed=0, reconnect=()):
             out.append(f'  Try: "{p["check_in_line"]}"')
         out.append("")
 
-    # 4. Connection requests, on one line.
+    # 5. Connection requests, on one line.
     if connections:
         names = ", ".join(t["title"].removeprefix("Accept ").removesuffix("'s connection request")
                           for t in connections)
         out.append(f"CONNECTION REQUESTS ({len(connections)}): {names}")
         out.append("")
 
-    # 5. High-priority things to read (no action needed).
+    # 6. High-priority things to read (no action needed).
     fyi = [m for m in recent if m.get("action") == "read" and m.get("priority") == "high"]
     if fyi:
         out.append("FYI")
@@ -132,7 +154,7 @@ def build_briefing(tasks, recent, today, failed=0, reconnect=()):
             out.append(f"• {m['sender'] or _label(m['source'])}: {m['summary']}")
         out.append("")
 
-    # 6. One line for everything low-priority.
+    # 7. One line for everything low-priority.
     low = [m for m in recent if m.get("priority") in ("low", "ignore")]
     if low:
         by_source = Counter(_label(m["source"]) for m in low)
@@ -144,4 +166,10 @@ def build_briefing(tasks, recent, today, failed=0, reconnect=()):
     subject = f"Briefing {fmt_day(today)}: {len(due_today)} due today"
     if this_week:
         subject += f", {len(this_week)} this week"
+    moved = sorted((c for c in applications if c["from"] is not None and c["to"] != "ghosted"),
+                   key=lambda c: _SUBJECT_RANK.get(c["to"], 9))
+    if moved:
+        subject += f" · {moved[0]['company']} → {moved[0]['to'].title()}"
+        if len(moved) > 1:
+            subject += f" (+{len(moved) - 1})"
     return subject, "\n".join(out).rstrip() + "\n"

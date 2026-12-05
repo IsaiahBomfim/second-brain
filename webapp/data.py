@@ -16,6 +16,7 @@ from dotenv import load_dotenv
 from supabase import create_client
 
 import actions
+import applications as apps
 import chats
 import db as dbmod
 from config import TIMEZONE
@@ -96,6 +97,15 @@ def applications():
 
 
 @st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+def application_notes():
+    """{application_id: [notes, newest first]}."""
+    notes = {}
+    for n in dbmod.load_application_notes(client()):
+        notes.setdefault(n["application_id"], []).append(n)
+    return notes
+
+
+@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
 def person_notes(person_id):
     return dbmod.load_notes(client(), person_id)
 
@@ -139,6 +149,26 @@ def add_note(person_id, company_id, text):
 
 def finish_next_step(application_id):
     actions.finish_next_step(client(), application_id, today())
+    refresh()
+
+
+def add_application(company, role, status, applied_date, location=None, next_step=None,
+                    next_step_due=None, portal_link=None):
+    """Returns (application_id, created): an existing company + role is updated instead."""
+    result = apps.add_application(client(), company, role, status, applied_date, today(),
+                                  location=location, next_step=next_step,
+                                  next_step_due=next_step_due, portal_link=portal_link)
+    refresh()
+    return result
+
+
+def set_application_status(application, status):
+    apps.set_status(client(), application, status, today())
+    refresh()
+
+
+def add_application_note(application, text):
+    apps.add_note(client(), application, text)
     refresh()
 
 

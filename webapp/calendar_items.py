@@ -27,8 +27,10 @@ LEGEND = [("📅", EVENT_COLOR, "Event"), ("💼", APPLICATION_COLOR, "Applicati
 
 
 def build_items(tasks, applications, companies_by_id):
-    """Everything with a date: open tasks with a due date, and application next steps."""
+    """Everything with a date: open tasks with a due date, and application next steps
+    (unless an open task already covers that step, like "Fidelity assessment")."""
     items = []
+    has_task = {t["application_id"] for t in tasks if t.get("application_id")}
     for t in tasks:
         if not t.get("due"):
             continue   # e.g. connection requests: nothing to put on a day
@@ -43,7 +45,7 @@ def build_items(tasks, applications, companies_by_id):
             "ref": t,
         })
     for a in applications:
-        if not a.get("next_step_due") or a.get("status") in CLOSED_STATUSES:
+        if not a.get("next_step_due") or a.get("status") in CLOSED_STATUSES or a["id"] in has_task:
             continue
         company = (companies_by_id.get(a.get("company_id")) or {}).get("name")
         step = a.get("next_step") or "Next step"

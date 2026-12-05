@@ -100,8 +100,9 @@ def _parse_message(msg, source_name):
 
 def fetch_source(service, source):
     """Return every email matching one source's search query, newest first."""
+    limit = source.get("max", MAX_MESSAGES_PER_SOURCE)   # the backfill raises this
     ids, page_token = [], None
-    while len(ids) < MAX_MESSAGES_PER_SOURCE:
+    while len(ids) < limit:
         resp = service.users().messages().list(
             userId="me", q=source["query"], pageToken=page_token, maxResults=100
         ).execute()
@@ -111,7 +112,7 @@ def fetch_source(service, source):
             break
 
     emails = []
-    for msg_id in ids[:MAX_MESSAGES_PER_SOURCE]:
+    for msg_id in ids[:limit]:
         msg = service.users().messages().get(userId="me", id=msg_id, format="full").execute()
         emails.append(_parse_message(msg, source["name"]))
     return emails
@@ -174,11 +175,12 @@ def fetch_all(service, sources, days=None):
 
     days: optionally override every query's newer_than window (e.g. to backfill).
     """
-    all_emails, counts = [], {}
+    all_emails, counts, seen = [], {}, set()
     for source in sources:
         if days:
             source = {**source, "query": with_days(source["query"], days)}
-        emails = fetch_source(service, source)
+        emails = [e for e in fetch_source(service, source) if e["gmail_id"] not in seen]
+        seen.update(e["gmail_id"] for e in emails)   # an email in two sources counts once
         counts[source["name"]] = len(emails)
         print(f"[{source['name']}] {len(emails)} email(s) for query: {source['query']}")
         if not emails:

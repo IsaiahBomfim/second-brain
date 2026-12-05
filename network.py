@@ -135,16 +135,24 @@ def refresh_companies(db):
     return created, linked
 
 
-def link_company(db, person_id, company):
-    """Link one person to their company row (creating it if needed). Returns the company id.
+def ensure_company(db, company):
+    """The id of this company's row, creating the row if needed (None for a blank name).
     No Claude call: the morning run's refresh_companies() fills in the industry."""
-    key = _resolve_key(company)
+    key = _resolve_key(company or "")
     if not key:
         return None
     found = db.table("companies").select("id").eq("name_key", key).execute().data
-    company_id = found[0]["id"] if found else \
-        dbmod.insert_company(db, {"name": display_name(company), "name_key": key})["id"]
-    dbmod.update_person(db, person_id, {"company_id": company_id})
+    if found:
+        return found[0]["id"]
+    row = {"name": display_name(company), "name_key": key, "is_target": key in _target_keys()}
+    return dbmod.insert_company(db, row)["id"]
+
+
+def link_company(db, person_id, company):
+    """Link one person to their company row (creating it if needed). Returns the company id."""
+    company_id = ensure_company(db, company)
+    if company_id:
+        dbmod.update_person(db, person_id, {"company_id": company_id})
     return company_id
 
 
@@ -152,13 +160,18 @@ def link_company(db, person_id, company):
 # Interactions
 # ---------------------------------------------------------------------------
 
-def record_message_interactions(db, messages, person_by_gmail):
-    """Turn emails from people into interactions (skipping ones already recorded).
+def record_message_interactions(db, messages, person_by_gmail, company_by_gmail=None):
+    """Turn emails from people, and application updates, into interactions (skipping
+    ones already recorded).
 
-    messages: rows with gmail_id, source, received_at, summary.
+    messages: rows with gmail_id, source, received_at, summary (and is_application_update).
+    company_by_gmail: {gmail_id: company_id} for application emails, which count even
+    when no person sent them (an automated "we received your application").
     Returns how many were added.
     """
-    wanted = [m for m in messages if person_by_gmail.get(m["gmail_id"])]
+    company_by_gmail = company_by_gmail or {}
+    wanted = [m for m in messages
+              if person_by_gmail.get(m["gmail_id"]) or company_by_gmail.get(m["gmail_id"])]
     if not wanted:
         return 0
     done = dbmod.existing_interaction_sources(db, [m["gmail_id"] for m in wanted])
@@ -166,13 +179,20 @@ def record_message_interactions(db, messages, person_by_gmail):
 
     rows = []
     for m in wanted:
+        person_id = person_by_gmail.get(m["gmail_id"])
+        app_company = company_by_gmail.get(m["gmail_id"])
         if m["gmail_id"] in done:
+            if app_company:   # recorded before as a plain email: now we know it's about an application
+                db.table("interactions").update(
+                    {"type": "application_update", "company_id": app_company}
+                ).eq("source_message_id", m["gmail_id"]).execute()
             continue
-        person_id = person_by_gmail[m["gmail_id"]]
+        kind = "application_update" if app_company else \
+            ("linkedin_message" if m["source"] == "linkedin" else "email_in")
         rows.append({
             "person_id": person_id,
-            "company_id": company_of.get(person_id),
-            "type": "linkedin_message" if m["source"] == "linkedin" else "email_in",
+            "company_id": app_company or company_of.get(person_id),
+            "type": kind,
             "date": _local_date(m["received_at"]),
             "summary": m.get("summary"),
             "source_message_id": m["gmail_id"],

@@ -37,13 +37,16 @@ pages = [
             help="Your briefing and everything that needs you, most urgent first."),
     st.Page("app_pages/calendar.py", title="Calendar", icon=":material/calendar_month:",
             help="Month and week views of due dates, events and application deadlines."),
+    st.Page("app_pages/job_applications.py", title="Applications", icon=":material/work:",
+            url_path="applications",
+            help="Every job application by status, with next steps and stats."),
     st.Page("app_pages/people.py", title="People", icon=":material/group:",
             help="Everyone you're in touch with: search, filter, and see who's going cold."),
     st.Page("app_pages/log_chat.py", title="Log a chat", icon=":material/forum:",
             help="Quick form for a coffee chat, call or event. Creates thank-you and follow-up tasks."),
     # Opened from People with ?id=...; not in the top menu.
     st.Page("app_pages/person.py", title="Person", icon=":material/person:", visibility="hidden"),
-    # Parts e-f add: Applications, Brain.
+    # Part f adds: Brain.
 ]
 nav = st.navigation(pages, position="top")
 

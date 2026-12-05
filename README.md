@@ -1,7 +1,7 @@
 # second-brain
 
 A personal "second brain" that runs every morning at 6:30am Eastern on GitHub Actions.
-It reads LinkedIn message notifications and school email from Gmail, uses Claude to
+It reads LinkedIn message notifications, school email and recruiting emails from Gmail, uses Claude to
 work out what needs a reply, what to attend, and what to do (and by when), remembers
 it all in Supabase, and emails a short briefing to your own inbox.
 
@@ -23,6 +23,7 @@ Gmail search queries ──> gmail_source.py ──> skip already-seen (db.py)
 | `people.py` | Tracks who you talk to, the going-cold rule, Claude-written check-in lines |
 | `network.py` | Companies (with industries), interactions, and the network backfill |
 | `warmth.py` | The 0-100 warmth score and its color bands |
+| `applications.py` | Job applications: matching emails to applications, status rules, ghosting |
 | `briefing.py` | Builds the phone-friendly briefing text |
 | `commands.py` | Terminal commands for tasks and people |
 | `main.py` | Runs everything; `--dry-run`, `--days`, and the commands below |
@@ -117,7 +118,8 @@ If a run fails, GitHub emails you. Open the run in the **Actions** tab to see th
 
 A private Streamlit app (`app.py` + `app_pages/`) is your home base: Today's tasks with
 ✅ Done / ⏰ Snooze / ↗ Open buttons, the latest briefing, and who to reconnect with;
-a **Calendar** of due dates, events and application deadlines; and **People**, with a
+a **Calendar** of due dates, events and application deadlines; **Applications**, a board
+of every job application by status (add one, change status, add notes); **People**, with a
 page per person (notes, timeline, open tasks, check-in line, and buttons to set
 importance, add a note or log contact); and **Log a chat**, a quick form for coffee
 chats, calls and events that creates a thank-you task (with a message Claude writes
@@ -163,7 +165,26 @@ python main.py --importance "Debayan" 3   # 1 = default, 2 = keep warm, 3 = key 
 python main.py --contacted "Debayan"      # log a coffee chat or call as today's contact
 python main.py --backfill-people          # build people from already-saved messages
 python main.py --backfill-network         # people + companies + interactions (safe to re-run)
+python main.py --backfill-applications --days 120   # one-time: find past applications (asks first)
 ```
+
+### Job applications
+
+The `applications` source in `config.py` catches recruiting emails (Workday, Greenhouse,
+Lever, Ashby, iCIMS, SmartRecruiters, Handshake, and subjects like "your application",
+"interview", "assessment", "next steps", "offer"). LinkedIn and School emails are
+checked too. Claude pulls out the company, role, status and next step, and the
+morning run keeps one row per company + role:
+
+- Status only moves forward (Applied → Assessment → Interview → Offer); Rejected and
+  Withdrawn can happen any time. You can set any status by hand in the app.
+- Assessments and interviews become tasks, linked to the application.
+- No news for 30 days → Ghosted (a new email brings it back).
+- Changes show up in the briefing ("Fidelity · Data Analyst Intern → Interview").
+
+To fill the board with past applications, run the backfill once. It prints how many
+emails it found and the estimated Claude cost, and only runs if you type `y`.
+Re-running skips emails it already checked.
 
 ### Keeping connections warm
 

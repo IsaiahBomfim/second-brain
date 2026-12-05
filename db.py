@@ -12,6 +12,9 @@ MAX_PREP_NOTES = 4
 TASK_FIELDS = ("title", "description", "action", "merge_key", "source", "gmail_id", "due",
                "event_time", "prep_notes", "priority", "reply_opener", "message_count",
                "person_id")
+# What triage says about job applications, saved on each message.
+APPLICATION_MESSAGE_FIELDS = ("is_application_update", "application_company", "application_role",
+                              "application_status", "next_step", "next_step_due", "portal_link")
 # Message columns that people.record_contacts() needs.
 CONTACT_COLUMNS = ("gmail_id, source, sender, sender_email, company, received_at, "
                    "priority, action, sender_is_person, sender_role")
@@ -187,6 +190,7 @@ def save_messages(db, emails, results):
             "event_time": r["event_time"],
             "due_date": r["due_date"],
             "prep_notes": tidy_notes(r["prep_notes"]),
+            **{f: r.get(f) for f in APPLICATION_MESSAGE_FIELDS},
         })
     if rows:
         db.table("messages").upsert(rows, on_conflict="gmail_id", ignore_duplicates=True).execute()
@@ -230,6 +234,32 @@ def save_tasks(db, emails, results, person_by_gmail=None):
             changes = {k: task.get(k) for k in TASK_FIELDS if k not in ("gmail_id", "source")}
             db.table("tasks").update(changes).eq("id", task["id"]).execute()
     return len(created), len(updated_ids)
+
+
+def update_application_fields(db, results):
+    """Save the application fields on messages that were already in the database
+    (the applications backfill re-reads old emails)."""
+    for r in results:
+        db.table("messages").update({f: r.get(f) for f in APPLICATION_MESSAGE_FIELDS}) \
+            .eq("gmail_id", r["gmail_id"]).execute()
+
+
+def application_checked_ids(db, gmail_ids):
+    """The subset of gmail_ids already saved AND already checked for application news
+    (so re-running the applications backfill doesn't pay Claude twice)."""
+    found = set()
+    for start in range(0, len(gmail_ids), 100):
+        chunk = gmail_ids[start:start + 100]
+        rows = (db.table("messages").select("gmail_id, is_application_update")
+                .in_("gmail_id", chunk).execute().data)
+        found.update(r["gmail_id"] for r in rows if r.get("is_application_update") is not None)
+    return found
+
+
+def link_tasks_to_applications(db, app_by_gmail):
+    """Point tasks made from application emails (assessments, interviews) at their application."""
+    for gmail_id, app_id in app_by_gmail.items():
+        db.table("tasks").update({"application_id": app_id}).eq("gmail_id", gmail_id).execute()
 
 
 def upsert_task(db, row):
@@ -337,7 +367,7 @@ def load_interactions(db):
 
 
 APPLICATION_COLUMNS = ("id, company_id, role, location, status, applied_date, last_update_date, "
-                       "next_step, next_step_due, portal_link")
+                       "next_step, next_step_due, portal_link, furthest_status")
 
 
 def load_applications(db):
@@ -348,6 +378,12 @@ def load_notes(db, person_id):
     """A person's notes, newest first."""
     return (db.table("notes").select("id, text, created_at").eq("person_id", person_id)
             .order("created_at", desc=True).execute().data)
+
+
+def load_application_notes(db):
+    """Every note attached to an application, newest first."""
+    return _all_rows(lambda: db.table("notes").select("id, application_id, text, created_at")
+                     .not_.is_("application_id", "null").order("created_at", desc=True))
 
 
 def insert_note(db, person_id, company_id, text):
