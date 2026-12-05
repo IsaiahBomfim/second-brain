@@ -123,10 +123,10 @@ def main():
 
     if args.dry_run:
         print("\n" + "=" * 60 + f"\nSubject: {subject}\n" + "=" * 60 + "\n" + body)
-        save_briefing(db, today.isoformat(), subject, body, emailed=False)  # the app shows it
+        save_briefing(db, today.isoformat(), subject, body, emailed=False, reconnect=reconnect)
     else:
         send_to_self(service, subject, body)
-        save_briefing(db, today.isoformat(), subject, body, emailed=True)
+        save_briefing(db, today.isoformat(), subject, body, emailed=True, reconnect=reconnect)
         # Only after a real send: don't show these people again for a week.
         mark_nudged(db, [p["id"] for p in reconnect], today.isoformat())
         print(f"\nBriefing emailed: {subject}")

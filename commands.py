@@ -13,8 +13,9 @@ import re
 from datetime import date
 
 import db as dbmod
+from actions import complete_tasks, log_contact as log_contact_action
 from briefing import fmt_day, fmt_time
-from network import backfill_network, log_interaction
+from network import backfill_network
 from people import all_contacts_backfill, days_since
 from warmth import score_people
 
@@ -85,15 +86,8 @@ def done_tasks(db, query, today):
     if not _confirm(f"Mark {len(matches)} task(s) done?"):
         print("Nothing changed.")
         return
-    dbmod.mark_done(db, [t["id"] for t in matches])
-    replied = {t["person_id"] for t in matches if t.get("person_id") and t.get("action") == "reply"}
-    connected = {t["person_id"] for t in matches
-                 if t.get("person_id") and t.get("action") == "accept_connection"}
-    contacted = replied | connected
-    dbmod.set_last_contact(db, contacted, today.isoformat())
-    log_interaction(db, replied, "reply_sent", "Replied", today.isoformat())
-    log_interaction(db, connected, "connection", "Accepted connection request", today.isoformat())
-    print("Done." + (f" Logged today as last contact for {len(contacted)} person(s)." if contacted else ""))
+    contacted = complete_tasks(db, matches, today)
+    print("Done." + (f" Logged today as last contact for {contacted} person(s)." if contacted else ""))
 
 
 # ---------------------------------------------------------------------------
@@ -147,8 +141,7 @@ def set_importance(db, query, level, today):
 def log_contact(db, query, today):
     person = _pick_person(db, query, today)
     if person and _confirm(f"Log today as your last contact with {person['name']}?"):
-        dbmod.set_last_contact(db, [person["id"]], today.isoformat())
-        log_interaction(db, [person["id"]], "other", "Logged contact (terminal)", today.isoformat())
+        log_contact_action(db, person["id"], today, summary="Logged contact (terminal)")
         print("Done.")
 
 

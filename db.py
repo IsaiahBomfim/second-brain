@@ -341,9 +341,13 @@ def insert_interactions(db, rows):
         db.table("interactions").insert(rows[start:start + 500]).execute()
 
 
-def save_briefing(db, day, subject, text, emailed):
-    """One row per day; running again the same day replaces it."""
+def save_briefing(db, day, subject, text, emailed, reconnect=()):
+    """One row per day; running again the same day replaces it.
+
+    reconnect: the going-cold list (names, companies, check-in lines) for the app.
+    """
     db.table("briefings").upsert(
-        {"date": day, "subject": subject, "text": text, "emailed": emailed},
+        {"date": day, "subject": subject, "text": text, "emailed": emailed,
+         "reconnect": list(reconnect)},
         on_conflict="date",
     ).execute()

@@ -1,0 +1,14 @@
+# Streamlit settings for the second brain app (safe to commit; no secrets here).
+
+[theme]
+base = "dark"
+primaryColor = "#ff6b35"            # the "hot" warmth color
+backgroundColor = "#0e1117"
+secondaryBackgroundColor = "#1a1d24"
+textColor = "#e6e6e6"
+
+[client]
+toolbarMode = "minimal"             # hide developer menu items
+
+[browser]
+gatherUsageStats = false

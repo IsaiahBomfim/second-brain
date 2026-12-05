@@ -113,6 +113,36 @@ update `GOOGLE_REFRESH_TOKEN` here too.
 
 If a run fails, GitHub emails you. Open the run in the **Actions** tab to see the log.
 
+## The web app (running locally)
+
+A private Streamlit app (`app.py` + `pages/`) is your home base: Today's tasks with
+✅ Done / ⏰ Snooze / ↗ Open buttons, the latest briefing, and who to reconnect with.
+Only your Google account can log in.
+
+1. **Create a Google login client for the app.** This is a different client from
+   `credentials.json`.
+   1. In Google Cloud Console, go to **APIs & Services**, then **Credentials**, then
+      **Create credentials**, then **OAuth client ID**.
+   2. Application type: **Web application**.
+   3. Authorized redirect URIs: `http://localhost:8501/oauth2callback`. You'll add
+      the Streamlit Cloud address here when you deploy.
+   4. Copy the client ID and secret.
+2. **Make your local secrets file:**
+   ```bash
+   cp .streamlit/secrets.toml.example .streamlit/secrets.toml
+   python -c "import secrets; print(secrets.token_hex(32))"
+   ```
+   Fill in `ALLOWED_EMAIL`, `SUPABASE_URL`, `SUPABASE_KEY`, and the `[auth]` section.
+   Use the printed random string as `cookie_secret`. `secrets.toml` is gitignored.
+3. **Run it:**
+   ```bash
+   streamlit run app.py
+   ```
+   It opens http://localhost:8501. Log in with Google; any other account sees "Access denied."
+
+The app caches data for 1 minute (🔄 refreshes). Done and Snooze save to Supabase
+immediately and behave exactly like `--done` in the terminal.
+
 ## Everyday commands
 
 ```bash

@@ -9,3 +9,6 @@ anthropic>=1.0
 
 # Stage 3: Supabase (Postgres) memory
 supabase>=2.20
+
+# Stage 7: the web app (the [auth] extra adds Google login)
+streamlit[auth]>=1.68

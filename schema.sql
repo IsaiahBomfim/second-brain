@@ -177,6 +177,9 @@ create table if not exists briefings (
     created_at timestamptz not null default now()
 );
 
+-- The day's going-cold list with Claude's check-in lines, shown on the app's Today page.
+alter table briefings add column if not exists reconnect jsonb not null default '[]';
+
 -- Snoozed tasks stay hidden (from the briefing and app) until this date.
 alter table tasks add column if not exists snoozed_until date;
 
