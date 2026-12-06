@@ -159,6 +159,11 @@ div[role="dialog"] {
   [class*="st-key-day_"] button p { font-size: var(--sb-size-button); word-break: keep-all; }
 }
 
+/* ---- Multiselect chips ---------------------------------------------------------- */
+/* Picked values sit on the emerald accent: near-black text and x, like the buttons
+   (Streamlit's white would only be 2:1). */
+.stApp [data-tag], .stApp [data-tag] span, .stApp [data-tag] button { color: var(--sb-on-accent); }
+
 /* ---- Empty states (webapp/empty.py) ---------------------------------------------- */
 /* A roomy, centered card: big accent icon, title, one line of why, one button. */
 [class*="st-key-empty_"][data-test-scroll-behavior] {

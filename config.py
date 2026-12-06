@@ -94,6 +94,12 @@ INDUSTRIES = ["Sports", "Data & Analytics", "AI", "Finance", "Tech", "Consulting
 # --- LOG A CHAT: automatic follow-up tasks ---
 # Claude writes the thank-you and follow-up messages and spots your promises.
 CHAT_MODEL = "claude-haiku-5-5"
+
+# --- Internship finder: your profile ---
+# Claude reads an uploaded resume PDF (one small request, about a cent) to pre-fill
+# your skills and experience. You review everything before it's saved.
+RESUME_MODEL = "claude-haiku-5-5"
+RESUME_MAX_MB = 5
 # "Send thank-you to <Name>": due this many days after the chat (high priority).
 THANK_YOU_DUE_DAYS = 1
 # "Follow up with <Name>": due this many days after the chat (4 weeks).

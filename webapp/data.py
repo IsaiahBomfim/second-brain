@@ -28,6 +28,7 @@ import db as dbmod
 import demo
 import linkedin
 import people as people_mod
+import student_profile
 from config import TIMEZONE
 from warmth import score_people
 
@@ -372,3 +373,46 @@ def log_chat(person_id, new_name, company, role, kind, day, notes, thank_you, fo
                              "and promises in your notes aren't turned into tasks.")
     refresh()
     return person, result
+
+
+# ---------------------------------------------------------------------------
+# Internship finder: your profile
+# ---------------------------------------------------------------------------
+
+def profile_email():
+    """Whose profile: your login, or the made-up student in demo mode."""
+    return demo.DEMO_EMAIL if is_demo() else (st.user.get("email") or "").lower()
+
+
+@_cached()
+def _profile(email):
+    return dbmod.load_profile(client(), email) if email else None
+
+
+def profile():
+    """Your saved profile (cleaned up), or None if you haven't made one yet."""
+    row = _profile(profile_email())
+    return student_profile.clean(row) if row else None
+
+
+def save_profile(fields):
+    email = profile_email()
+    if not email:
+        raise RuntimeError("Log in to save a profile.")
+    dbmod.save_profile(client(), student_profile.stamp(fields, email))
+    refresh()
+
+
+def read_resume(pdf_bytes):
+    """What your resume says, for the profile form to review. Demo mode never sends the
+    file anywhere: it returns a sample instead. Raises with a readable message."""
+    problem = student_profile.check_pdf(pdf_bytes)
+    if problem:
+        raise ValueError(problem)
+    if is_demo():
+        return copy.deepcopy(student_profile.SAMPLE_RESUME)
+    client_ = claude()
+    if client_ is None:
+        raise RuntimeError("Reading a resume needs ANTHROPIC_API_KEY (in .env or the app's secrets).")
+    return student_profile.read_resume(client_, pdf_bytes)
+

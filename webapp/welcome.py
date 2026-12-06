@@ -13,7 +13,7 @@ import streamlit as st
 
 import design
 from config import APP_NAME, APP_TAGLINE
-from webapp import data
+from webapp import data, onboarding
 from webapp.empty import go_import_linkedin
 
 OPEN_KEY = "welcome_open"   # the page it's showing on, or None when closed
@@ -107,6 +107,7 @@ def should_show(page_path, email):
         state[OPEN_KEY] = page_path if first_time else None
         if first_time:
             data.mark_welcomed(email)              # once is enough, even if they skip it
+            onboarding.queue()                     # then the profile set-up
     if state[OPEN_KEY] is not None and state[OPEN_KEY] != page_path:
         state[OPEN_KEY] = None
     return state[OPEN_KEY] is not None

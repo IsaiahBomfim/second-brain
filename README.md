@@ -41,6 +41,8 @@ Gmail search queries ──> gmail_source.py ──> skip already-seen (db.py)
 | `.github/workflows/briefing.yml` | The daily schedule |
 | `.streamlit/config.toml` | Streamlit's theme (repeats design.py's main colors) |
 | `webapp/theme.py`, `webapp/styles.css` | The custom CSS every page loads (cards, buttons, phone tweaks) |
+| `student_profile.py` | Your internship-search profile, and reading your resume with Claude |
+| `webapp/profile_form.py`, `webapp/onboarding.py` | The profile form (Settings and the first-visit set-up) |
 | `webapp/welcome.py`, `webapp/empty.py` | The first-login welcome screen, and what each page shows before it has data |
 
 ## Setup (in this order)
@@ -269,6 +271,23 @@ morning run keeps one row per company + role:
 To fill the board with past applications, run the backfill once. It prints how many
 emails it found and the estimated Claude cost, and only runs if you type `y`.
 Re-running skips emails it already checked.
+
+### Internship finder: your profile
+
+The finder starts from a short profile: name, school, major(s), graduation year, the
+roles, industries and locations you want (or remote), and target companies (prefilled
+from `TARGET_COMPANIES` in `config.py`). It's asked for once, right after the
+first-visit welcome screen (**Skip for now** is fine), and you can change it any time
+in **Settings** in the sidebar. **Re-run `schema.sql`** to add the `profiles` table.
+
+**Resume (optional).** Upload a PDF and tap **Fill in from resume**: Claude
+(`RESUME_MODEL`, one small request) pulls out your skills and experience, plus your
+name, school, majors and grad year where those are still empty. Everything lands in the
+form for you to check and edit (experience is an editable table) before you press
+**Save**. Claude is told to copy only what the resume says, never to invent anything.
+The PDF is sent once and never stored; only what you save is kept. In demo mode the
+file isn't read or sent anywhere: a sample result fills in so you can try the review
+step.
 
 ### Keeping connections warm
 

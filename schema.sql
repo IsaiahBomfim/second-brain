@@ -257,6 +257,29 @@ create table if not exists user_state (
 alter table user_state enable row level security;
 
 -- ============================================================================
+-- Internship finder
+-- ============================================================================
+
+-- Your search profile (one row per login). Skills and experience can come from your
+-- resume, but the resume file itself is never stored.
+create table if not exists profiles (
+    email            text primary key,            -- lowercased login email
+    name             text,
+    school           text,
+    majors           text[] not null default '{}',
+    grad_year        int,
+    roles            text[] not null default '{}',   -- "Data Analyst", "Sports Analytics"
+    industries       text[] not null default '{}',
+    locations        text[] not null default '{}',   -- "Boston, MA"
+    remote_ok        boolean not null default false,
+    target_companies text[] not null default '{}',
+    skills           text[] not null default '{}',
+    experience       jsonb not null default '[]',    -- [{title, organization, dates, highlights}]
+    updated_at       timestamptz not null default now()
+);
+alter table profiles enable row level security;
+
+-- ============================================================================
 -- Security
 -- ============================================================================
 

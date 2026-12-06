@@ -480,3 +480,18 @@ def clear_old_raw_text(db, days):
     response = (db.table("messages").update({"raw_text": None}, count="exact", returning="minimal")
                 .lt("received_at", cutoff).not_.is_("raw_text", "null").execute())
     return response.count or 0
+
+
+# ---------------------------------------------------------------------------
+# Internship finder: your profile
+# ---------------------------------------------------------------------------
+
+def load_profile(db, email):
+    """Your saved profile, or None."""
+    rows = db.table("profiles").select("*").eq("email", email.lower()).limit(1).execute().data
+    return rows[0] if rows else None
+
+
+def save_profile(db, row):
+    """Insert or replace your profile (row from student_profile.stamp)."""
+    db.table("profiles").upsert(row, on_conflict="email").execute()

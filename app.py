@@ -7,7 +7,7 @@ This file is the front door: it sets up the page, makes sure the visitor is YOU
 import streamlit as st
 
 from config import APP_EMOJI, APP_NAME, APP_TAGLINE
-from webapp import data, theme, welcome
+from webapp import data, onboarding, theme, welcome
 
 # The browser tab says "Today · Brewed" (set below, once the page is known).
 st.set_page_config(page_icon=APP_EMOJI)
@@ -57,6 +57,7 @@ pages = [
             help="Your network as a graph: people, companies, applications, events and notes."),
     # Opened from People with ?id=...; not in the top menu.
     st.Page("app_pages/person.py", title="Person", icon=":material/person:", visibility="hidden"),
+    st.Page("app_pages/settings.py", title="Settings", icon=":material/settings:", visibility="hidden"),
 ]
 nav = st.navigation(pages, position="top")
 # Set the layout exactly once per run, here: two different layouts in one run (say
@@ -84,6 +85,7 @@ with st.sidebar:
                    "Buttons work, but changes only last until you reload or close the page.")
     if data.is_demo():
         st.button("Reset demo data", on_click=data.reset_demo, icon=":material/restart_alt:")
+    st.page_link("app_pages/settings.py", label="Settings", icon=":material/settings:")
     st.button(f"About {APP_NAME}", on_click=welcome.open_on, args=(nav.url_path,),
               icon=":material/info:")
     st.button("Log out", on_click=st.logout)
@@ -99,6 +101,10 @@ else:
 # The first time someone logs in, the welcome screen shows instead of the page.
 if welcome.should_show(nav.url_path, st.user.get("email")):
     welcome.render()
+    st.stop()
+# ...then, once, the internship-search profile (skippable; also in Settings).
+if onboarding.should_show(nav.url_path):
+    onboarding.render()
     st.stop()
 
 nav.run()

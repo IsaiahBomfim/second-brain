@@ -22,6 +22,7 @@ import re
 from datetime import date, datetime, time, timedelta, timezone
 
 SEED = 2026
+DEMO_EMAIL = "student@bayview.example"   # whose profile the demo shows
 
 # ---------------------------------------------------------------------------
 # MemoryDB: an in-memory stand-in for the Supabase client
@@ -477,6 +478,7 @@ def build(today, people=150):
 
     # The morning briefing, written by the same code as the real one
     import briefing
+    import student_profile
     from people import going_cold
     from warmth import score_people
     scored = score_people(copy.deepcopy(people_rows), t["interactions"], today)
@@ -498,4 +500,14 @@ def build(today, people=150):
     subject, text = briefing.build_briefing(open_tasks, recent, today, reconnect=reconnect, applications=changes)
     t["briefings"].append({"id": next(ids), "date": _iso(today), "subject": subject, "text": text,
                            "emailed": False, "reconnect": reconnect, "created_at": _stamp(today, 11)})
+
+    # The internship-finder profile of the made-up student.
+    resume = student_profile.SAMPLE_RESUME
+    t["profiles"] = [student_profile.stamp({
+        **resume,
+        "roles": ["Data Analyst", "Sports Analytics", "Business Analyst"],
+        "industries": ["Sports", "Data & Analytics", "Finance"],
+        "locations": ["Boston, MA", "New York, NY"], "remote_ok": True,
+        "target_companies": [c["name"] for c in companies if c["is_target"]],
+    }, DEMO_EMAIL) | {"updated_at": _stamp(D(-20), 9)}]   # fixed, so a date always gives the same data
     return t
