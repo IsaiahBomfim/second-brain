@@ -6,6 +6,10 @@
     python main.py --verbose     # also print Claude's triage JSON
     python main.py --backfill-applications --days 120   # one-time: find past applications
     python main.py --topics      # tag everyone with topics now (after a LinkedIn import)
+    python main.py --test-push   # send a test notification to your phone (ntfy)
+
+The morning run: if any step fails, it sends a high-priority phone push naming the
+step and exits with an error (so GitHub shows the run in red).
 
 Task and people commands (database only, no email or Claude): see commands.py.
 """
@@ -13,26 +17,30 @@ Task and people commands (database only, no email or Claude): see commands.py.
 import argparse
 import json
 import math
+import os
+import sys
+import traceback
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 
 import commands
+import notify
+import topics
 import triage as triage_mod
 from applications import mark_ghosted, record_applications
 from briefing import application_line, build_briefing
 from config import (
-    APPLICATIONS_QUERY, BACKFILL_MAX_EMAILS, PRICE_INPUT_PER_M, PRICE_OUTPUT_PER_M, SOURCES,
-    TIMEZONE, TRIAGE_BATCH_SIZE,
+    APPLICATIONS_QUERY, BACKFILL_MAX_EMAILS, EMAIL_BRIEFING, PRICE_INPUT_PER_M, PRICE_OUTPUT_PER_M,
+    RAW_TEXT_KEEP_DAYS, SOURCES, TIMEZONE, TRIAGE_BATCH_SIZE,
 )
 from db import (
-    APPLICATION_MESSAGE_FIELDS, application_checked_ids, existing_gmail_ids, get_db,
+    APPLICATION_MESSAGE_FIELDS, application_checked_ids, clear_old_raw_text, existing_gmail_ids, get_db,
     link_tasks_to_applications, load_open_tasks, mark_nudged, recent_messages, save_briefing,
     save_messages, save_tasks, update_application_fields,
 )
 from network import record_message_interactions, refresh_companies
-import topics
 from gmail_source import fetch_all, fetch_source, get_gmail_service, send_to_self
 from people import reconnect_list, record_contacts
 from triage import triage
@@ -42,10 +50,13 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Second brain morning briefing")
     run = parser.add_argument_group("daily run")
     run.add_argument("--dry-run", action="store_true",
-                     help="print the briefing instead of emailing it (still saves to the database)")
+                     help="print the briefing and phone push instead of sending them "
+                          "(still saves to the database)")
     run.add_argument("--days", type=int,
                      help="override how many days back to search (e.g. 7 to backfill)")
     run.add_argument("--verbose", action="store_true", help="print Claude's triage JSON")
+    run.add_argument("--test-push", action="store_true",
+                     help="send a test notification to your phone (NTFY_TOPIC), then exit")
 
     cmds = parser.add_argument_group("tasks and people (run one, then exit)")
     cmds.add_argument("--list", action="store_true", help="show open tasks with their IDs")
@@ -86,29 +97,73 @@ def run_command(args, db, today):
         commands.backfill_people(db)
     elif args.backfill_network:
         commands.backfill_network_cmd(db)
+    elif args.backfill_applications:
+        backfill_applications(db, today, args.days or 120)
+    elif args.topics:
+        tag_topics(db)
     else:
         return False
     return True
 
 
+COMMAND_FLAGS = ("list", "done", "people", "importance", "contacted", "backfill_people",
+                 "backfill_network", "backfill_applications", "topics")
+
+
 def main():
     args = parse_args()
     load_dotenv()  # reads .env into environment variables (does nothing on GitHub Actions)
-    db = get_db()
     today = datetime.now(ZoneInfo(TIMEZONE)).date()
 
-    if run_command(args, db, today):
+    if args.test_push:
+        notify.send_test()
         return
-    if args.backfill_applications:
-        backfill_applications(db, today, args.days or 120)
-        return
-    if args.topics:
-        tag_topics(db)
+    if any(getattr(args, flag) for flag in COMMAND_FLAGS):
+        run_command(args, get_db(), today)
         return
 
+    # The morning run. If any step fails: a high-priority phone push naming the
+    # step, then exit with an error so GitHub shows the run in red.
+    try:
+        morning_run(args, today)
+    except KeyboardInterrupt:
+        raise
+    except BaseException as exc:                   # noqa: BLE001 - report every failure
+        if isinstance(exc, SystemExit) and exc.code in (None, 0):
+            raise
+        traceback.print_exc()
+        print(f"\nFAILED at step: {_step}")
+        if notify.send_failure(_step, exc):
+            print("Failure alert sent to your phone.")
+            _tell_github("alerted", "true")        # so the workflow doesn't alert twice
+        sys.exit(1)
+
+
+_step = "starting up"
+
+
+def step(name):
+    """Remember which step is running, for the failure alert."""
+    global _step
+    _step = name
+
+
+def _tell_github(key, value):
+    """Set a step output in GitHub Actions (does nothing elsewhere)."""
+    path = os.environ.get("GITHUB_OUTPUT")
+    if path:
+        with open(path, "a") as f:
+            f.write(f"{key}={value}\n")
+
+
+def morning_run(args, today):
+    step("Connecting to Supabase")
+    db = get_db()
+    step("Gmail login")
     service = get_gmail_service()
 
     # 1. Fetch, and drop emails we've already processed.
+    step("Fetching emails")
     emails, counts = fetch_all(service, SOURCES, days=args.days)
     seen = existing_gmail_ids(db, [e["gmail_id"] for e in emails])
     new_emails = [e for e in emails if e["gmail_id"] not in seen]
@@ -121,6 +176,7 @@ def main():
     # 2. Triage the new ones, save them, update people, then tasks (linked to people).
     failed = 0
     if new_emails:
+        step("Triage with Claude")
         known = [t for t in load_open_tasks(db) if t.get("action") in ("event", "todo")]
         results, failed = triage(new_emails, known)
         if args.verbose:
@@ -128,11 +184,17 @@ def main():
         triaged_ids = {r["gmail_id"] for r in results}
         triaged_emails = [e for e in new_emails if e["gmail_id"] in triaged_ids]
 
+        step("Saving messages")
         saved_rows = save_messages(db, triaged_emails, results)
+        step("Updating people")
         person_by_gmail = record_contacts(db, saved_rows)
+        step("Updating applications")
         app_by_gmail, company_by_gmail, app_changes = record_applications(db, saved_rows)
+        step("Updating companies")
         refresh_companies(db)                                     # new companies + industries
+        step("Saving interactions")
         record_message_interactions(db, saved_rows, person_by_gmail, company_by_gmail)
+        step("Saving tasks")
         created, updated = save_tasks(db, triaged_emails, results, person_by_gmail)
         link_tasks_to_applications(db, app_by_gmail)
         print(f"\nSaved {len(saved_rows)} message(s) from {len(set(person_by_gmail.values()))} "
@@ -143,6 +205,7 @@ def main():
         print("\nNothing new to triage.")
 
     # Applications with no news for a month count as ghosted.
+    step("Checking for ghosted applications")
     app_changes += mark_ghosted(db, today)
     for c in app_changes:
         print(f"  Application: {application_line(c)}")
@@ -158,19 +221,55 @@ def main():
         print(f"Topics skipped today: {type(exc).__name__}: {exc}")
 
     # 3. Build the briefing from everything still open in the database.
+    step("Building the briefing")
     reconnect = reconnect_list(db, today)
-    subject, body = build_briefing(load_open_tasks(db), recent_messages(db), today,
+    open_tasks = load_open_tasks(db)
+    subject, body = build_briefing(open_tasks, recent_messages(db), today,
                                    failed=failed, reconnect=reconnect, applications=app_changes)
+    push = notify.build_push(open_tasks, today, reconnect=reconnect, applications=app_changes,
+                             failed=failed)
 
+    # 4. Deliver it: email (if EMAIL_BRIEFING is on) and a phone push.
+    emailed = False
     if args.dry_run:
         print("\n" + "=" * 60 + f"\nSubject: {subject}\n" + "=" * 60 + "\n" + body)
-        save_briefing(db, today.isoformat(), subject, body, emailed=False, reconnect=reconnect)
-    else:
+    elif EMAIL_BRIEFING:
+        step("Emailing the briefing")
         send_to_self(service, subject, body)
-        save_briefing(db, today.isoformat(), subject, body, emailed=True, reconnect=reconnect)
-        # Only after a real send: don't show these people again for a week.
-        mark_nudged(db, [p["id"] for p in reconnect], today.isoformat())
+        emailed = True
         print(f"\nBriefing emailed: {subject}")
+    else:
+        print("\nEmail briefing is off (EMAIL_BRIEFING in config.py); it's on the app's Today page.")
+    step("Saving the briefing")
+    save_briefing(db, today.isoformat(), subject, body, emailed=emailed, reconnect=reconnect)
+
+    step("Phone push")
+    if push is None:
+        print("Phone push: nothing due, happening today, changed or going cold, so none sent.")
+    elif args.dry_run:
+        print(f"Phone push (dry run, not sent): {push[0]} | {push[1]} | priority {push[2]}")
+    elif notify.send_morning_push(push):
+        print(f"Phone push sent: {push[1]}")
+    else:
+        print("Phone push skipped: NTFY_TOPIC isn't set.")
+
+    if not args.dry_run:
+        # Only after a real run: don't show these people again for a week.
+        mark_nudged(db, [p["id"] for p in reconnect], today.isoformat())
+
+    # 5. Privacy: erase full email text after RAW_TEXT_KEEP_DAYS (summaries stay).
+    step("Privacy cleanup")
+    cleared = clear_old_raw_text(db, RAW_TEXT_KEEP_DAYS)
+    if cleared:
+        print(f"Privacy cleanup: erased the full text of {cleared} message(s) older than "
+              f"{RAW_TEXT_KEEP_DAYS} days (summaries kept).")
+
+    # Claude couldn't read ANY of today's emails (bad key, outage...): the briefing went
+    # out without them, but this still counts as a failed run.
+    if new_emails and failed == len(new_emails):
+        step("Triage with Claude")
+        raise RuntimeError(f"Claude couldn't triage any of the {failed} new emails "
+                           "(they'll be retried tomorrow)")
 
 
 def estimate_cost(emails):

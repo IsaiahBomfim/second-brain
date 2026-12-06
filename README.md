@@ -12,6 +12,7 @@ Gmail search queries ──> gmail_source.py ──> skip already-seen (db.py)
                                                     │
                                                     v
           briefing email <── briefing.py <── Supabase <── triage.py (Claude Haiku)
+          phone push     <── notify.py   <──┘
 ```
 
 | File | What it does |
@@ -26,6 +27,7 @@ Gmail search queries ──> gmail_source.py ──> skip already-seen (db.py)
 | `applications.py` | Job applications: matching emails to applications, status rules, ghosting |
 | `brain.py` | What goes in the Brain graph (nodes, links, time travel, who to reach out to) |
 | `linkedin.py` | Imports your LinkedIn Connections.csv (match, merge, no duplicates) |
+| `notify.py` | Phone pushes with ntfy: the morning summary and failure alerts |
 | `topics.py` | Claude tags each person with 1-3 topics so people with shared interests link up |
 | `briefing.py` | Builds the phone-friendly briefing text |
 | `commands.py` | Terminal commands for tasks and people |
@@ -101,6 +103,8 @@ In the GitHub repo: **Settings**, then **Secrets and variables**, then **Actions
 | `SUPABASE_URL` | Supabase API settings |
 | `SUPABASE_KEY` | Supabase API settings (secret key) |
 | `MY_EMAIL` | your Gmail address |
+| `NTFY_TOPIC` | your private ntfy topic name (see "Phone pushes" below) |
+| `APP_URL` | your Streamlit app's address (after deploying; tapping a push opens it) |
 
 Secrets are encrypted and never shown in logs. If you re-run `auth_setup.py`,
 update `GOOGLE_REFRESH_TOKEN` here too.
@@ -115,7 +119,37 @@ update `GOOGLE_REFRESH_TOKEN` here too.
 4. From then on it runs by itself every morning at 6:30am Eastern. GitHub's
    scheduler can start runs 10-30 minutes late; that's normal.
 
-If a run fails, GitHub emails you. Open the run in the **Actions** tab to see the log.
+If a run fails, your phone gets a high-priority push naming the step that broke
+("⚠ Morning run failed: Gmail login") with a one-line reason; tap it to open the
+run's log. The run also shows red in the **Actions** tab, and GitHub emails you.
+
+### 6. Phone pushes (ntfy)
+
+Every morning you get one push with names and counts only, never email text:
+
+> 🧠 Mon 12/7 · 3 due today (1 overdue) · Adamian tour today 3:30pm · Fidelity · Data Analyst Intern → Interview · 2 to reconnect
+
+It's only sent when something is due or overdue, an event is today, an application
+changed, or someone is going cold. If an overdue task is high priority, the push is
+high priority too. Tapping it opens the app.
+
+1. In the ntfy iPhone app, subscribe to a topic with a long, random name (anyone who
+   knows the name can read it). For example, run
+   `python -c "import secrets; print('brain-' + secrets.token_urlsafe(16))"`.
+   Topic names can only use letters, numbers, `-` and `_`.
+2. Put it in `.env` as `NTFY_TOPIC=...`, and as the `NTFY_TOPIC` GitHub secret.
+3. Test it: `python main.py --test-push`.
+4. After deploying the app (part h), add its address as `APP_URL` in `.env` and as a
+   GitHub secret.
+
+Dry runs print the push in the log instead of sending it.
+
+### Privacy cleanup
+
+Every morning run erases the full text of emails older than 30 days from Supabase
+(`RAW_TEXT_KEEP_DAYS` in `config.py`). Summaries, tasks, people and applications are
+kept; Claude only needs the full text on the day an email arrives. The app never shows
+email text at all.
 
 ## The web app (running locally)
 
@@ -189,6 +223,7 @@ python main.py --backfill-people          # build people from already-saved mess
 python main.py --backfill-network         # people + companies + interactions (safe to re-run)
 python main.py --backfill-applications --days 120   # one-time: find past applications (asks first)
 python main.py --topics                   # tag people with topics now, e.g. after a LinkedIn import (asks first)
+python main.py --test-push                # send a test notification to your phone
 ```
 
 ### Job applications
@@ -226,4 +261,6 @@ and an old `last_contact_date`. Thresholds are in `config.py`.
 ## Customizing
 
 Everything lives in `config.py`: add a Gmail source (any Gmail search query), change
-`TARGET_COMPANIES` or `TARGET_FIELDS`, or switch the model.
+`TARGET_COMPANIES` or `TARGET_FIELDS`, or switch the model. Set `EMAIL_BRIEFING = False`
+to stop the morning email (the briefing is still on the app's Today page, and the
+phone push still comes).

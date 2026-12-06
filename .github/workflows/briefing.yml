@@ -1,4 +1,5 @@
-# Runs the second brain every morning at 6:30am Eastern and emails the briefing.
+# Runs the second brain every morning at 6:30am Eastern: emails the briefing, sends a
+# phone push, and sends a high-priority push if anything fails.
 # You can also run it by hand: GitHub repo -> Actions -> Morning briefing -> Run workflow.
 
 name: Morning briefing
@@ -68,6 +69,7 @@ jobs:
         run: pip install -r requirements.txt
 
       - name: Run the briefing
+        id: run
         if: steps.gate.outputs.go == 'true'
         env:
           # Secrets come from: repo Settings -> Secrets and variables -> Actions.
@@ -78,6 +80,8 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
           MY_EMAIL: ${{ secrets.MY_EMAIL }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}   # phone pushes (names and counts only)
+          APP_URL: ${{ secrets.APP_URL }}         # tapping the push opens the app
           # Scheduled runs have no inputs, so DRY_RUN is empty and the email is sent.
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
@@ -86,3 +90,19 @@ jobs:
           else
             python main.py
           fi
+
+      # Backup alert for failures main.py couldn't report itself: setup steps above
+      # (checkout, Python, pip) failing, the 15-minute timeout, or Python crashing
+      # before it could send. main.py sets "alerted" when it already sent one.
+      - name: Alert my phone if the run failed
+        if: (failure() || cancelled()) && steps.gate.outputs.go == 'true' && steps.run.outputs.alerted != 'true'
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$NTFY_TOPIC" ]; then echo "NTFY_TOPIC isn't set; no alert sent."; exit 0; fi
+          curl -sS --max-time 15 \
+            -H "Title: Morning run failed" -H "Priority: high" -H "Tags: warning" \
+            -H "Click: $RUN_URL" \
+            -d "Setup or timeout: the run stopped before it could report a step. Tap for the log." \
+            "https://ntfy.sh/$NTFY_TOPIC" > /dev/null

@@ -128,3 +128,13 @@ TOPICS_PARALLEL = 4
 # The morning run tags at most this many people (new or changed); the rest wait for
 # the next morning. `python main.py --topics` does everyone at once.
 TOPICS_MAX_PER_RUN = 400
+
+# --- Morning run: delivery and privacy (part g) ---
+# Email the briefing every morning? The app's Today page and the phone push work
+# either way. Set to False to stop the email.
+EMAIL_BRIEFING = True
+# Phone pushes go to this ntfy server, on the topic in the NTFY_TOPIC secret.
+NTFY_SERVER = "https://ntfy.sh"
+# Full email text is erased from Supabase after this many days (summaries, tasks,
+# people and applications are kept). Triage only needs it on the first day.
+RAW_TEXT_KEEP_DAYS = 30

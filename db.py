@@ -467,3 +467,16 @@ def save_topic_sources(db, marks):
     rows = [{"person_id": pid, "fingerprint": mark, "extracted_at": now} for pid, mark in marks.items()]
     for start in range(0, len(rows), 500):
         db.table("topic_sources").upsert(rows[start:start + 500], on_conflict="person_id").execute()
+
+
+# ---------------------------------------------------------------------------
+# Privacy cleanup
+# ---------------------------------------------------------------------------
+
+def clear_old_raw_text(db, days):
+    """Erase the full email text of messages older than `days` days (summaries,
+    tasks and everything else stay). Returns how many messages were cleared."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    response = (db.table("messages").update({"raw_text": None}, count="exact", returning="minimal")
+                .lt("received_at", cutoff).not_.is_("raw_text", "null").execute())
+    return response.count or 0
