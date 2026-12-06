@@ -103,3 +103,28 @@ BACKFILL_MAX_EMAILS = 300
 # Claude Haiku 5.5 prices (dollars per million tokens), for the backfill cost estimate.
 PRICE_INPUT_PER_M = 0.10
 PRICE_OUTPUT_PER_M = 0.50
+
+# --- Brain graph: node sizes ---
+# A size of 1.0 is a normal dot (it's the dot's radius, so 2.0 looks twice as wide).
+# People:  size = BASE × importance factor × warmth factor
+#   e.g. a hot importance-3 contact: 1.0 × 2.2 × 1.4 ≈ 3.1 (the biggest dots)
+#        a frozen importance-1 one:  1.0 × 1.0 × 0.8 = 0.8 (small)
+BRAIN_PERSON_BASE = 1.0
+BRAIN_IMPORTANCE_FACTOR = {1: 1.0, 2: 1.5, 3: 2.2}
+BRAIN_WARMTH_FACTOR = (0.8, 1.4)          # warmth 0 -> 0.8, warmth 100 -> 1.4 (straight line between)
+# Everything else (companies, topics, schools...): by how many links it has,
+# 1 + BRAIN_HUB_PER_LINK × √links, never bigger than BRAIN_HUB_MAX, which stays below
+# your smallest key contact (1.0 × 2.2 × 0.8 = 1.76) so hubs never outsize them.
+BRAIN_HUB_PER_LINK = 0.12
+BRAIN_HUB_MAX = 1.7
+# Hard limits for every dot, so nothing is tiny or huge.
+BRAIN_SIZE_MIN = 0.7
+BRAIN_SIZE_MAX = 3.2
+
+# --- Brain graph: topics (Claude tags each person with 1-3 topics) ---
+# People per Claude request, and how many requests run at once.
+TOPICS_BATCH_SIZE = 40
+TOPICS_PARALLEL = 4
+# The morning run tags at most this many people (new or changed); the rest wait for
+# the next morning. `python main.py --topics` does everyone at once.
+TOPICS_MAX_PER_RUN = 400

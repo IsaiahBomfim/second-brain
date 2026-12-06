@@ -4,6 +4,7 @@ from collections import Counter
 
 import streamlit as st
 
+import linkedin
 from webapp import cards, data
 
 PAGE_SIZE = 20
@@ -17,6 +18,49 @@ SORTS = {
 
 today = data.today()
 cards.page_header("People")
+if st.session_state.get("people_toast"):
+    st.toast(st.session_state.pop("people_toast"), icon=":material/check_circle:")
+
+
+@st.dialog("Import LinkedIn connections", width="medium")
+def linkedin_dialog():
+    with st.expander("How to get the file from LinkedIn", icon=":material/help:"):
+        st.markdown(
+            "1. On LinkedIn, click your photo (**Me**) → **Settings & Privacy**.\n"
+            "2. Open **Data privacy** → **Get a copy of your data**.\n"
+            "3. Choose **Want something in particular?**, tick only **Connections**, then "
+            "**Request archive** (you may need to enter your password).\n"
+            "4. LinkedIn emails you when it's ready, usually within 10 minutes. Download the "
+            "zip from that email (or the same settings page) and unzip it.\n"
+            "5. Upload **Connections.csv** here.\n\n"
+            "Emails are only included for connections who allow it, so many will be blank."
+        )
+    upload = st.file_uploader("Connections.csv", type="csv", key="li_file")
+    if upload is None:
+        st.caption("Nothing is saved until you press **Import**. Re-importing a newer export is "
+                   "safe: people you already have are updated, never duplicated.")
+        return
+    try:
+        plan = data.plan_linkedin_import(upload.getvalue())
+    except ValueError as exc:
+        st.error(str(exc))
+        return
+    s = linkedin.summarize(plan)
+    if not s["total"]:
+        st.warning("That file has no connections in it.")
+        return
+    st.markdown(f"**{s['total']:,}** connections: **{s['new']:,}** new people and **{s['matched']:,}** "
+                "you already have (for those, only blank details get filled in).")
+    st.caption("New people start at importance ★☆☆ with “LinkedIn connection, <date>” as how you met. "
+               "Their topics are added by the next morning run (or run `python main.py --topics`).")
+    if st.button("Import", type="primary", icon=":material/upload:", key="li_import", width="stretch"):
+        with st.spinner("Saving your connections…"):
+            stats = data.import_linkedin(plan)
+        st.session_state.people_toast = (
+            f"Imported: {stats['added']:,} new, {stats['updated']:,} updated, "
+            f"{stats['connections']:,} connections logged")
+        st.rerun()
+
 
 people = data.people()
 companies_by_id = data.companies_by_id()
@@ -39,6 +83,8 @@ with st.container(horizontal=True, vertical_alignment="center"):
         company_options = sorted({p["company_name"] for p in people if p["company_name"]}, key=str.lower)
         companies = st.multiselect("Company", company_options, key="people_company")
         sort = st.selectbox("Sort by", list(SORTS), key="people_sort")
+    if st.button("Import LinkedIn", icon=":material/upload_file:", key="people_import"):
+        linkedin_dialog()
 
 # Cheap filtering on the cached list (no database calls).
 words = search.lower().split()

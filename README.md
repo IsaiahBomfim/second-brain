@@ -24,6 +24,9 @@ Gmail search queries ──> gmail_source.py ──> skip already-seen (db.py)
 | `network.py` | Companies (with industries), interactions, and the network backfill |
 | `warmth.py` | The 0-100 warmth score and its color bands |
 | `applications.py` | Job applications: matching emails to applications, status rules, ghosting |
+| `brain.py` | What goes in the Brain graph (nodes, links, time travel, who to reach out to) |
+| `linkedin.py` | Imports your LinkedIn Connections.csv (match, merge, no duplicates) |
+| `topics.py` | Claude tags each person with 1-3 topics so people with shared interests link up |
 | `briefing.py` | Builds the phone-friendly briefing text |
 | `commands.py` | Terminal commands for tasks and people |
 | `main.py` | Runs everything; `--dry-run`, `--days`, and the commands below |
@@ -123,8 +126,27 @@ of every job application by status (add one, change status, add notes); **People
 page per person (notes, timeline, open tasks, check-in line, and buttons to set
 importance, add a note or log contact); and **Log a chat**, a quick form for coffee
 chats, calls and events that creates a thank-you task (with a message Claude writes
-from your notes), a 4-week follow-up, and a task for anything you promised. Only
-your Google account can log in.
+from your notes), a 4-week follow-up, and a task for anything you promised; and
+**Brain**, your whole network as a 3D graph you can spin around, Obsidian-style
+(people colored by warmth, plus companies, schools, topics, applications, events and
+notes), with a 2D view, search, filters, a time-travel slider, and a **Who should I reach
+out to?** button. Only your Google account can log in.
+
+**LinkedIn connections.** On the People page, **Import LinkedIn** takes the
+`Connections.csv` from LinkedIn's data export (the dialog has the steps). It matches
+people by LinkedIn URL, then email, then name + company, so re-importing a newer export
+never creates duplicates; for people you already have it only fills in blanks. New
+people start at importance 1 with "LinkedIn connection, <date>" as how you met.
+
+**Topics.** Claude tags each person with 1-3 broad topics ("Data analytics", "Sports")
+from their role, company, your notes and the one-line summaries of their messages (never
+names, email addresses or email text). People are re-tagged only when that changes, so
+most mornings cost nothing. The morning run tags up to 400 people; after a big import,
+run `python main.py --topics` once to tag everyone right away.
+
+The Brain graph uses [3d-force-graph](https://github.com/vasturiano/3d-force-graph)
+(built on three.js), which your browser loads from the jsDelivr CDN. Only names and
+short labels are sent to the graph, never email text.
 
 1. **Create a Google login client for the app.** This is a different client from
    `credentials.json`.
@@ -166,6 +188,7 @@ python main.py --contacted "Debayan"      # log a coffee chat or call as today's
 python main.py --backfill-people          # build people from already-saved messages
 python main.py --backfill-network         # people + companies + interactions (safe to re-run)
 python main.py --backfill-applications --days 120   # one-time: find past applications (asks first)
+python main.py --topics                   # tag people with topics now, e.g. after a LinkedIn import (asks first)
 ```
 
 ### Job applications

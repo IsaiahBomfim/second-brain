@@ -19,6 +19,8 @@ import actions
 import applications as apps
 import chats
 import db as dbmod
+import linkedin
+import people as people_mod
 from config import TIMEZONE
 from warmth import score_people
 
@@ -110,6 +112,68 @@ def person_notes(person_id):
     return dbmod.load_notes(client(), person_id)
 
 
+@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+def people_raw():
+    """People rows without warmth (the Brain page scores them as of a past date)."""
+    return dbmod.load_people(client())
+
+
+@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+def all_notes():
+    return dbmod.load_all_notes(client())
+
+
+@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+def event_tasks():
+    return dbmod.load_event_tasks(client())
+
+
+@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+def topics():
+    """(topics, person_topics). Empty until schema.sql has been re-run for Brain v2."""
+    try:
+        return dbmod.load_topics(client()), dbmod.load_person_topics(client())
+    except Exception:    # noqa: BLE001 - the tables don't exist yet: show the graph without topics
+        return [], []
+
+
+def person_topic_names(person_id):
+    """Topic names for one person, e.g. ["Data analytics", "Sports"]."""
+    all_topics, links = topics()
+    names = {t["id"]: t["name"] for t in all_topics}
+    return sorted(names[pt["topic_id"]] for pt in links
+                  if pt["person_id"] == person_id and pt["topic_id"] in names)
+
+
+@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+def brain_structure(show_me=False):
+    """The Brain graph's nodes and links (rebuilt only when the data changes)."""
+    import brain   # here, not at the top: only the Brain page needs it
+    all_topics, person_topics = topics()
+    return brain.build_structure(people_raw(), companies(), interactions(), applications(),
+                                 all_notes(), event_tasks(), today(),
+                                 topics=all_topics, person_topics=person_topics, show_me=show_me)
+
+
+@st.cache_data(ttl=6 * 3600, show_spinner="Writing check-in lines…")
+def check_in_lines(person_ids, day):
+    """{person_id: line} for "Who should I reach out to?". Reuses this morning's
+    RECONNECT lines; Claude writes the rest (a simple template if there's no key).
+    Cached for 6 hours, so asking again doesn't cost anything."""
+    saved = {r["id"]: r.get("check_in_line") for r in (latest_briefing() or {}).get("reconnect") or []}
+    lines = {pid: saved[pid] for pid in person_ids if saved.get(pid)}
+    missing = [p for p in people() if p["id"] in person_ids and p["id"] not in lines]
+    if missing:
+        by_company = companies_by_id()
+        for p in missing:   # the prompt wants a company name
+            p["company"] = (by_company.get(p.get("company_id")) or {}).get("name") or p.get("company")
+        summaries = dbmod.last_message_summaries(client(), [p["id"] for p in missing])
+        key = claude()
+        lines.update(people_mod.check_in_lines(missing, summaries, day, client=key)
+                     if key else {p["id"]: people_mod._fallback_line(p) for p in missing})
+    return lines
+
+
 def people_by_id():
     return {p["id"]: p for p in people()}
 
@@ -170,6 +234,21 @@ def set_application_status(application, status):
 def add_application_note(application, text):
     apps.add_note(client(), application, text)
     refresh()
+
+
+@st.cache_data(ttl=CACHE_SECONDS, show_spinner="Reading your connections…", max_entries=2)
+def plan_linkedin_import(file_bytes):
+    """What importing this Connections.csv would do (nothing is saved yet).
+    Raises ValueError if it isn't LinkedIn's connections file."""
+    return linkedin.plan_import(linkedin.parse_connections(file_bytes), dbmod.load_people(client()),
+                                dbmod.load_companies(client()))
+
+
+def import_linkedin(plan):
+    """Save a plan from plan_linkedin_import(). Returns linkedin.apply_import()'s counts."""
+    stats = linkedin.apply_import(client(), plan)
+    refresh()
+    return stats
 
 
 def log_chat(person_id, new_name, company, role, kind, day, notes, thank_you, follow_up):

@@ -5,6 +5,7 @@
     python main.py --days 7      # look back 7 days instead of the configured window
     python main.py --verbose     # also print Claude's triage JSON
     python main.py --backfill-applications --days 120   # one-time: find past applications
+    python main.py --topics      # tag everyone with topics now (after a LinkedIn import)
 
 Task and people commands (database only, no email or Claude): see commands.py.
 """
@@ -31,6 +32,7 @@ from db import (
     save_messages, save_tasks, update_application_fields,
 )
 from network import record_message_interactions, refresh_companies
+import topics
 from gmail_source import fetch_all, fetch_source, get_gmail_service, send_to_self
 from people import reconnect_list, record_contacts
 from triage import triage
@@ -61,6 +63,9 @@ def parse_args():
     cmds.add_argument("--backfill-applications", action="store_true",
                       help="one-time: find job applications in the last --days days "
                            "(default 120); shows the Claude cost and asks first")
+    cmds.add_argument("--topics", action="store_true",
+                      help="tag new and changed people with topics for the Brain graph "
+                           "(no daily cap); shows the Claude cost and asks first")
     return parser.parse_args()
 
 
@@ -96,6 +101,9 @@ def main():
         return
     if args.backfill_applications:
         backfill_applications(db, today, args.days or 120)
+        return
+    if args.topics:
+        tag_topics(db)
         return
 
     service = get_gmail_service()
@@ -139,6 +147,16 @@ def main():
     for c in app_changes:
         print(f"  Application: {application_line(c)}")
 
+    # Topics for the Brain graph (only people whose notes/messages changed). Never
+    # allowed to stop the briefing.
+    try:
+        stats = topics.refresh_topics(db)
+        if stats["tagged"] or stats["failed"]:
+            print(f"Topics: tagged {stats['tagged']} people ({stats['new_topics']} new topics)"
+                  + (f", {stats['failed']} to retry tomorrow" if stats["failed"] else "") + ".")
+    except Exception as exc:     # noqa: BLE001 - topics are a nice-to-have
+        print(f"Topics skipped today: {type(exc).__name__}: {exc}")
+
     # 3. Build the briefing from everything still open in the database.
     reconnect = reconnect_list(db, today)
     subject, body = build_briefing(load_open_tasks(db), recent_messages(db), today,
@@ -165,6 +183,27 @@ def estimate_cost(emails):
     output_tokens = 300 * len(emails)
     dollars = input_tokens / 1e6 * PRICE_INPUT_PER_M + output_tokens / 1e6 * PRICE_OUTPUT_PER_M
     return input_tokens, output_tokens, dollars
+
+
+def tag_topics(db):
+    """Tag everyone new or changed with topics, after showing the cost."""
+    todo, empty = topics.pending(db)
+    if not todo:
+        topics.refresh_topics(db)                    # still records the people with nothing to go on
+        print("Everyone's topics are up to date.")
+        return
+    input_tokens = topics.estimate_tokens(todo)
+    output_tokens = 15 * len(todo)
+    dollars = input_tokens / 1e6 * PRICE_INPUT_PER_M + output_tokens / 1e6 * PRICE_OUTPUT_PER_M
+    print(f"{len(todo):,} people to tag ({len(empty):,} more have nothing to go on and are skipped). "
+          f"About {input_tokens:,} input + {output_tokens:,} output tokens, "
+          f"{f'about ${dollars:.2f}' if dollars >= 0.01 else 'under $0.01'} (estimate).")
+    if not commands._confirm("Run it?"):
+        print("Cancelled. Nothing was sent to Claude.")
+        return
+    stats = topics.refresh_topics(db, limit=None)
+    print(f"Tagged {stats['tagged']:,} people with {stats['new_topics']} new topic(s)"
+          + (f"; {stats['failed']:,} failed (run again to retry)" if stats["failed"] else "") + ".")
 
 
 def backfill_applications(db, today, days):

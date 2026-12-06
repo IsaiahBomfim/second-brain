@@ -205,6 +205,39 @@ create index if not exists applications_company on applications (company_id);
 alter table notes add column if not exists application_id bigint references applications (id) on delete cascade;
 alter table tasks add column if not exists application_id bigint references applications (id) on delete set null;
 
+-- ============================================================================
+-- Brain v2: LinkedIn connections and topics
+-- ============================================================================
+
+-- Each person's LinkedIn profile (from the Connections.csv import); one person per profile.
+alter table people add column if not exists linkedin_url text;
+create unique index if not exists people_linkedin_url_unique on people (lower(linkedin_url))
+    where linkedin_url is not null;
+
+-- Topics Claude tags people with ("Data analytics", "Sports"), 1-3 per person.
+create table if not exists topics (
+    id         bigint generated always as identity primary key,
+    name       text not null,
+    name_key   text not null unique,      -- "data analytics", so spellings don't duplicate
+    created_at timestamptz not null default now()
+);
+create table if not exists person_topics (
+    person_id bigint not null references people (id) on delete cascade,
+    topic_id  bigint not null references topics (id) on delete cascade,
+    primary key (person_id, topic_id)
+);
+-- A fingerprint of what each person's topics were based on (role, company, notes,
+-- message summaries). Claude only looks at a person again when it changes.
+create table if not exists topic_sources (
+    person_id    bigint primary key references people (id) on delete cascade,
+    fingerprint  text not null,
+    extracted_at timestamptz not null default now()
+);
+
+alter table topics        enable row level security;
+alter table person_topics enable row level security;
+alter table topic_sources enable row level security;
+
 alter table companies    enable row level security;
 alter table interactions enable row level security;
 alter table notes        enable row level security;

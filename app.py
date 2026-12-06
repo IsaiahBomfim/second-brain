@@ -7,7 +7,10 @@ This file is the front door: it sets up the page, makes sure the visitor is YOU
 import streamlit as st
 
 # No global page_title: each page's title (below) names the browser tab.
-st.set_page_config(page_icon="🧠", layout="centered")
+st.set_page_config(page_icon="🧠")
+
+# Pages that need the full window width; the rest use the narrower centered layout.
+WIDE_PAGES = {"applications", "brain"}
 
 
 def require_login():
@@ -44,11 +47,15 @@ pages = [
             help="Everyone you're in touch with: search, filter, and see who's going cold."),
     st.Page("app_pages/log_chat.py", title="Log a chat", icon=":material/forum:",
             help="Quick form for a coffee chat, call or event. Creates thank-you and follow-up tasks."),
+    st.Page("app_pages/brain_graph.py", title="Brain", icon=":material/hub:", url_path="brain",
+            help="Your network as a graph: people, companies, applications, events and notes."),
     # Opened from People with ?id=...; not in the top menu.
     st.Page("app_pages/person.py", title="Person", icon=":material/person:", visibility="hidden"),
-    # Part f adds: Brain.
 ]
 nav = st.navigation(pages, position="top")
+# Set the layout exactly once per run, here: two different layouts in one run (say
+# centered here and wide in the page) can leave the page flipping between them.
+st.set_page_config(layout="wide" if nav.url_path in WIDE_PAGES else "centered")
 
 with st.sidebar:
     st.caption(f"Logged in as {st.user.get('email')}")

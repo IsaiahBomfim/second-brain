@@ -12,8 +12,6 @@ from applications import ACTIVE, CLOSED, STATUSES, stats
 from config import GHOSTED_AFTER_DAYS, WAITING_DAYS
 from webapp import cards, data
 
-# Wider page so the four status columns fit side by side (they stack on a phone).
-st.set_page_config(layout="wide")
 
 LABELS = {s: s.title() for s in STATUSES}
 ICONS = {"applied": ":material/send:", "assessment": ":material/quiz:",

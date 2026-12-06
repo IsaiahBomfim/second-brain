@@ -386,6 +386,18 @@ def load_application_notes(db):
                      .not_.is_("application_id", "null").order("created_at", desc=True))
 
 
+def load_all_notes(db):
+    """Every note (for the Brain graph)."""
+    return _all_rows(lambda: db.table("notes")
+                     .select("id, person_id, company_id, application_id, text, created_at").order("id"))
+
+
+def load_event_tasks(db):
+    """Every event task, open or done (for the Brain graph)."""
+    return _all_rows(lambda: db.table("tasks").select("id, title, due, event_time, person_id, status")
+                     .eq("action", "event").order("id"))
+
+
 def insert_note(db, person_id, company_id, text):
     db.table("notes").insert({"person_id": person_id, "company_id": company_id, "text": text}).execute()
 
@@ -416,3 +428,42 @@ def save_briefing(db, day, subject, text, emailed, reconnect=()):
          "reconnect": list(reconnect)},
         on_conflict="date",
     ).execute()
+
+
+# ---------------------------------------------------------------------------
+# Topics (Brain graph)
+# ---------------------------------------------------------------------------
+
+def load_topics(db):
+    return _all_rows(lambda: db.table("topics").select("id, name, name_key").order("id"))
+
+
+def load_person_topics(db):
+    return _all_rows(lambda: db.table("person_topics").select("person_id, topic_id").order("person_id"))
+
+
+def insert_topics(db, rows):
+    """Insert new topics; returns the saved rows (with ids)."""
+    return db.table("topics").insert(rows).execute().data if rows else []
+
+
+def replace_person_topics(db, person_ids, rows):
+    """Set these people's topics to exactly `rows` ({"person_id", "topic_id"})."""
+    for start in range(0, len(person_ids), 100):
+        db.table("person_topics").delete().in_("person_id", person_ids[start:start + 100]).execute()
+    for start in range(0, len(rows), 500):
+        db.table("person_topics").insert(rows[start:start + 500]).execute()
+
+
+def load_topic_sources(db):
+    """{person_id: fingerprint of what their topics were based on}."""
+    rows = _all_rows(lambda: db.table("topic_sources").select("person_id, fingerprint").order("person_id"))
+    return {r["person_id"]: r["fingerprint"] for r in rows}
+
+
+def save_topic_sources(db, marks):
+    """marks: {person_id: fingerprint}."""
+    now = datetime.now(timezone.utc).isoformat()
+    rows = [{"person_id": pid, "fingerprint": mark, "extracted_at": now} for pid, mark in marks.items()]
+    for start in range(0, len(rows), 500):
+        db.table("topic_sources").upsert(rows[start:start + 500], on_conflict="person_id").execute()

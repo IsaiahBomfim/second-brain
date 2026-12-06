@@ -225,8 +225,9 @@ def _parse_lines(text, expected_ids):
     return result, None
 
 
-def check_in_lines(cold, last_summaries, today):
-    """Ask Claude for a check-in line per person. Falls back to a template on failure."""
+def check_in_lines(cold, last_summaries, today, client=None):
+    """Ask Claude for a check-in line per person. Falls back to a template on failure.
+    client: an anthropic.Anthropic client (default: one using ANTHROPIC_API_KEY)."""
     if not cold:
         return {}
     details = []
@@ -246,7 +247,7 @@ def check_in_lines(cold, last_summaries, today):
     expected = [p["id"] for p in cold]
 
     try:
-        client = anthropic.Anthropic()
+        client = client or anthropic.Anthropic()
         for _ in (1, 2):   # one retry if the JSON is malformed
             response = client.messages.create(
                 model=TRIAGE_MODEL, max_tokens=4000, output_config={"effort": "low"},
@@ -262,7 +263,7 @@ def check_in_lines(cold, last_summaries, today):
                 {"role": "assistant", "content": response.content},
                 {"role": "user", "content": f"That was invalid: {error}. Reply with the corrected JSON only."},
             ]
-    except anthropic.APIError as exc:
+    except (anthropic.APIError, anthropic.AnthropicError) as exc:   # AnthropicError: no API key
         print(f"  Couldn't write check-in lines ({exc}); using a template.")
     return {p["id"]: _fallback_line(p) for p in cold}
 
