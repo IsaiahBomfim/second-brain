@@ -10,6 +10,7 @@ from collections import Counter
 from datetime import date, datetime, timedelta
 
 import design
+from config import APP_EMOJI, APP_NAME, APP_TAGLINE
 from db import tidy_notes
 
 SOURCE_LABELS = {"linkedin": "LinkedIn", "school": "School", "chat": "Chats"}
@@ -166,7 +167,7 @@ def build_briefing(tasks, recent, today, failed=0, reconnect=(), applications=()
     if failed:
         out.append(f"Note: {failed} email(s) couldn't be triaged; they'll be retried next run.")
 
-    subject = f"Briefing {fmt_day(today)}: {len(due_today)} due today"
+    subject = f"{APP_NAME} · {fmt_day(today)}: {len(due_today)} due today"
     if this_week:
         subject += f", {len(this_week)} this week"
     moved = sorted((c for c in applications if c["from"] is not None and c["to"] != "ghosted"),
@@ -278,7 +279,7 @@ def briefing_html(subject, body):
 <tr><td align="center" style="padding: {_S['xl']}px {_S['md']}px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width: 560px; font-family: {_FONT}">
 <tr><td style="padding: 0 {_S['xs']}px {_S['lg']}px">
-<p style="{_BRAND}">🧠 Second Brain</p>
+<p style="{_BRAND}">{APP_EMOJI} {APP_NAME} · {html.escape(APP_TAGLINE)}</p>
 <h1 style="{_GREETING}">{html.escape(greeting)}</h1>
 </td></tr>
 {"".join(rows)}

@@ -1,8 +1,8 @@
-# Runs the second brain every morning at 6:30am Eastern: emails the briefing, sends a
+# Runs Brewed every morning at 6:30am Eastern: emails the briefing, sends a
 # phone push, and sends a high-priority push if anything fails.
 # You can also run it by hand: GitHub repo -> Actions -> Morning briefing -> Run workflow.
 
-name: Morning briefing
+name: Brewed morning briefing
 
 on:
   schedule:
@@ -102,7 +102,7 @@ jobs:
         run: |
           if [ -z "$NTFY_TOPIC" ]; then echo "NTFY_TOPIC isn't set; no alert sent."; exit 0; fi
           curl -sS --max-time 15 \
-            -H "Title: Morning run failed" -H "Priority: high" -H "Tags: warning" \
+            -H "Title: Brewed: morning run failed" -H "Priority: high" -H "Tags: warning" \
             -H "Click: $RUN_URL" \
             -d "Setup or timeout: the run stopped before it could report a step. Tap for the log." \
             "https://ntfy.sh/$NTFY_TOPIC" > /dev/null

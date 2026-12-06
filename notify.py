@@ -1,7 +1,7 @@
 """Phone pushes with ntfy (https://ntfy.sh), sent to your private NTFY_TOPIC.
 
 Two kinds:
-- The morning push: counts and names only, e.g.
+- The morning push, titled "☕ Brewed · Mon 12/7": counts and names only, e.g.
   "3 due today (1 overdue) · Adamian tour Mon 3:30pm · Fidelity → Interview · 2 to reconnect".
   Never any email text. Sent only when something needs you.
 - Failure alerts: which step of the morning run broke and a one-line reason.
@@ -17,7 +17,7 @@ import urllib.request
 from datetime import date, timedelta
 
 from briefing import application_line, fmt_day, fmt_time
-from config import NTFY_SERVER
+from config import APP_EMOJI, APP_NAME, NTFY_SERVER
 
 PRIORITY = {"default": 3, "high": 4}
 MAX_EVENTS = 2           # events named in the push (today and tomorrow)
@@ -105,7 +105,7 @@ def build_push(tasks, today, reconnect=(), applications=(), failed=0):
         parts.append(f"⚠ {failed} email{'s' if failed != 1 else ''} not triaged")
 
     urgent = any(t.get("priority") == "high" for t in overdue)
-    title = f"🧠 {today:%a} {today.month}/{today.day}" + (" · overdue" if urgent else "")
+    title = f"{APP_EMOJI} {APP_NAME} · {today:%a} {today.month}/{today.day}" + (" · overdue" if urgent else "")
     return title, " · ".join(parts), "high" if urgent else "default"
 
 
@@ -135,7 +135,7 @@ def run_link():
 def send_failure(step, exc):
     """High-priority push naming the failed step. Never raises (the run is already failing)."""
     try:
-        return send(f"⚠ Morning run failed: {step}", reason(exc), "high", tags=["warning"], click=run_link())
+        return send(f"⚠ {APP_NAME}: morning run failed at {step}", reason(exc), "high", tags=["warning"], click=run_link())
     except Exception as push_error:     # noqa: BLE001 - e.g. ntfy itself is down
         print(f"Couldn't send the failure alert either: {type(push_error).__name__}")
         return False
@@ -146,6 +146,6 @@ def send_test():
     if not _topic():
         print("NTFY_TOPIC isn't set. Add it to .env (and as a GitHub Actions secret).")
         return
-    send("🧠 Second brain test", "If you can read this, phone pushes work. Tap to open the app.",
+    send(f"{APP_EMOJI} {APP_NAME} test", "If you can read this, phone pushes work. Tap to open the app.",
          tags=["brain"], click=app_url())
     print("Test push sent. Check your phone." + ("" if app_url() else " (APP_URL isn't set, so tapping it does nothing yet.)"))

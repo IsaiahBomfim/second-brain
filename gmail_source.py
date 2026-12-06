@@ -6,12 +6,12 @@ import os
 import re
 from datetime import datetime, timezone
 from email.message import EmailMessage
-from email.utils import parseaddr
+from email.utils import formataddr, parseaddr
 
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 
-from config import MAX_BODY_CHARS, MAX_MESSAGES_PER_SOURCE, SCOPES
+from config import APP_NAME, MAX_BODY_CHARS, MAX_MESSAGES_PER_SOURCE, SCOPES
 
 TOKEN_URI = "https://oauth2.googleapis.com/token"
 
@@ -135,7 +135,7 @@ def send_to_self(service, subject, body, html_body=None):
 
     msg = EmailMessage()
     msg["To"] = my_email
-    msg["From"] = my_email
+    msg["From"] = formataddr((APP_NAME, my_email))   # shows as "Brewed" in your inbox
     msg["Subject"] = subject
     msg.set_content(body)
     if html_body:

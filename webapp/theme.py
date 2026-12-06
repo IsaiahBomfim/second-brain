@@ -9,6 +9,7 @@ from pathlib import Path
 import streamlit as st
 
 import design
+from config import APP_NAME
 
 CSS_FILE = Path(__file__).with_name("styles.css")
 
@@ -17,3 +18,17 @@ def apply():
     """Inject the styles (a <style> tag only, so it takes no space on the page).
     Read on every run, so edits to styles.css show up on the next click."""
     st.html(f"<style>\n{design.css_variables()}\n{CSS_FILE.read_text()}\n</style>")
+
+
+def wordmark():
+    """The header logo: a small coffee cup in the accent color plus the app's name,
+    as an SVG made from design.py (so a color change there updates it too)."""
+    font = design.FONT_STACK.replace('"', "'")
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="124" height="28" viewBox="0 0 124 28" role="img" aria-label="{APP_NAME}">
+<g fill="none" stroke="{design.ACCENT}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<path d="M3 11h14v6a6 6 0 0 1-6 6H9a6 6 0 0 1-6-6z"/>
+<path d="M17 13h1.5a3 3 0 0 1 0 6H17"/>
+<path d="M7 3.5c-1 1.2 1 2.3 0 3.5M11 3.5c-1 1.2 1 2.3 0 3.5M15 3.5c-1 1.2 1 2.3 0 3.5"/>
+</g>
+<text x="29" y="20.5" fill="{design.TEXT}" font-family="{font}" font-size="18" font-weight="500" letter-spacing="-0.3">{APP_NAME}</text>
+</svg>"""

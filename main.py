@@ -47,7 +47,7 @@ from triage import triage
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="Second brain morning briefing")
+    parser = argparse.ArgumentParser(description="Brewed morning briefing")
     run = parser.add_argument_group("daily run")
     run.add_argument("--dry-run", action="store_true",
                      help="print the briefing and phone push instead of sending them "

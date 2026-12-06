@@ -1,4 +1,4 @@
-# Streamlit settings for the second brain app (safe to commit; no secrets here).
+# Streamlit settings for the Brewed app (safe to commit; no secrets here).
 #
 # The theme below is Streamlit's half of the design system. The other half (custom
 # CSS, the Brain graph, the email) reads design.py. Colors here repeat design.py's,

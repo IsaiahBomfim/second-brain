@@ -1,6 +1,8 @@
-# second-brain
+# ☕ Brewed
 
-A personal "second brain" that runs every morning at 6:30am Eastern on GitHub Actions.
+**Keep your network warm.**
+
+Brewed is a personal assistant that runs every morning at 6:30am Eastern on GitHub Actions.
 It reads LinkedIn message notifications, school email and recruiting emails from Gmail, uses Claude to
 work out what needs a reply, what to attend, and what to do (and by when), remembers
 it all in Supabase, and emails a short briefing to your own inbox.
@@ -124,14 +126,15 @@ update `GOOGLE_REFRESH_TOKEN` here too.
    scheduler can start runs 10-30 minutes late; that's normal.
 
 If a run fails, your phone gets a high-priority push naming the step that broke
-("⚠ Morning run failed: Gmail login") with a one-line reason; tap it to open the
+("⚠ Brewed: morning run failed at Gmail login") with a one-line reason; tap it to open the
 run's log. The run also shows red in the **Actions** tab, and GitHub emails you.
 
 ### 6. Phone pushes (ntfy)
 
 Every morning you get one push with names and counts only, never email text:
 
-> 🧠 Mon 12/7 · 3 due today (1 overdue) · Adamian tour today 3:30pm · Fidelity · Data Analyst Intern → Interview · 2 to reconnect
+> **☕ Brewed · Mon 12/7**
+> 3 due today (1 overdue) · Adamian tour today 3:30pm · Fidelity · Data Analyst Intern → Interview · 2 to reconnect
 
 It's only sent when something is due or overdue, an event is today, an application
 changed, or someone is going cold. If an overdue task is high priority, the push is

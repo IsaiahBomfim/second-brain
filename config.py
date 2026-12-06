@@ -2,6 +2,11 @@
 
 import design as _design
 
+# The app's name, as people see it: page titles, the login screen, the email, pushes.
+APP_NAME = "Brewed"
+APP_TAGLINE = "Keep your network warm."
+APP_EMOJI = "☕"
+
 # Gmail permissions the app asks for. readonly = read mail, send = send the briefing.
 # If you change these, re-run auth_setup.py to get a new refresh token.
 SCOPES = [

@@ -1,4 +1,4 @@
-"""Second brain web app: run with  streamlit run app.py
+"""Brewed web app: run with  streamlit run app.py
 
 This file is the front door: it sets up the page, makes sure the visitor is YOU
 (Google login + ALLOWED_EMAIL), then hands off to the page you picked.
@@ -6,11 +6,13 @@ This file is the front door: it sets up the page, makes sure the visitor is YOU
 
 import streamlit as st
 
+from config import APP_EMOJI, APP_NAME, APP_TAGLINE
 from webapp import data, theme
 
-# No global page_title: each page's title (below) names the browser tab.
-st.set_page_config(page_icon="🧠")
+# The browser tab says "Today · Brewed" (set below, once the page is known).
+st.set_page_config(page_icon=APP_EMOJI)
 theme.apply()   # the design system's CSS (design.py + webapp/styles.css), on every page
+st.logo(theme.wordmark())   # "Brewed" in the top-left corner (tap it to go to Today)
 
 # Pages that need the full window width; the rest use the narrower centered layout.
 WIDE_PAGES = {"applications", "brain"}
@@ -19,8 +21,9 @@ WIDE_PAGES = {"applications", "brain"}
 def require_login():
     """Stop the app unless the visitor is logged in as ALLOWED_EMAIL."""
     if not st.user.get("is_logged_in", False):   # missing = treat as logged out
-        st.set_page_config(page_title="Second Brain")
-        st.title("🧠 Second Brain")
+        st.set_page_config(page_title=APP_NAME)
+        st.title(f"{APP_EMOJI} {APP_NAME}")
+        st.subheader(APP_TAGLINE)
         st.write("Your private home base. Log in to continue.")
         st.button("Log in with Google", on_click=st.login, type="primary", width="stretch")
         st.stop()
@@ -29,8 +32,8 @@ def require_login():
     email = (st.user.get("email") or "").strip().lower()
     # email_verified guards against accounts that claim an address they don't own.
     if not allowed or email != allowed or not st.user.get("email_verified", False):
-        st.set_page_config(page_title="Second Brain")
-        st.title("🧠 Second Brain")
+        st.set_page_config(page_title=APP_NAME)
+        st.title(f"{APP_EMOJI} {APP_NAME}")
         st.error("Access denied.")
         st.button("Log out", on_click=st.logout)
         st.stop()
@@ -58,7 +61,8 @@ pages = [
 nav = st.navigation(pages, position="top")
 # Set the layout exactly once per run, here: two different layouts in one run (say
 # centered here and wide in the page) can leave the page flipping between them.
-st.set_page_config(layout="wide" if nav.url_path in WIDE_PAGES else "centered")
+st.set_page_config(page_title=f"{nav.title} · {APP_NAME}",
+                   layout="wide" if nav.url_path in WIDE_PAGES else "centered")
 
 # DEMO MODE (see demo.py). On the first load, a link with ?demo=1 turns it on; after
 # that the sidebar toggle decides. While it's on, ?demo=1 stays in the address, so
