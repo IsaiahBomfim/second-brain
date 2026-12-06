@@ -495,3 +495,42 @@ def load_profile(db, email):
 def save_profile(db, row):
     """Insert or replace your profile (row from student_profile.stamp)."""
     db.table("profiles").upsert(row, on_conflict="email").execute()
+
+
+# ---------------------------------------------------------------------------
+# Internship finder: listings
+# ---------------------------------------------------------------------------
+
+LISTING_KEY_COLUMNS = "id, dedupe_key, first_seen, last_seen, closed_at, feeds"
+
+
+def load_job_boards(db):
+    return _all_rows(lambda: db.table("job_boards").select("*").order("company_key"))
+
+
+def save_job_boards(db, rows):
+    db.table("job_boards").upsert(rows, on_conflict="company_key").execute()
+
+
+def load_listing_keys(db):
+    """Just enough of every listing (open or closed) to merge today's into."""
+    return _all_rows(lambda: db.table("listings").select(LISTING_KEY_COLUMNS).order("id"))
+
+
+def load_listings(db, include_closed=False):
+    def query():
+        q = db.table("listings").select("*")
+        return (q if include_closed else q.is_("closed_at", "null")).order("id")
+    return _all_rows(query)
+
+
+def upsert_listings(db, rows, batch=200):
+    """Insert new listings and refresh existing ones (matched on dedupe_key)."""
+    for i in range(0, len(rows), batch):
+        db.table("listings").upsert(rows[i:i + batch], on_conflict="dedupe_key").execute()
+
+
+def close_listings(db, ids, day, batch=200):
+    ids = list(ids)
+    for i in range(0, len(ids), batch):
+        db.table("listings").update({"closed_at": day}).in_("id", ids[i:i + batch]).execute()

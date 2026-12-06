@@ -27,6 +27,7 @@ import chats
 import db as dbmod
 import demo
 import linkedin
+import listings as listings_mod
 import people as people_mod
 import student_profile
 from config import TIMEZONE
@@ -416,3 +417,28 @@ def read_resume(pdf_bytes):
         raise RuntimeError("Reading a resume needs ANTHROPIC_API_KEY (in .env or the app's secrets).")
     return student_profile.read_resume(client_, pdf_bytes)
 
+
+# ---------------------------------------------------------------------------
+# Internship finder: listings (refreshed every morning by the GitHub Action)
+# ---------------------------------------------------------------------------
+
+@_cached()
+def listings(include_closed=False):
+    """Open internship listings (newest first). Demo mode: made-up ones."""
+    rows = dbmod.load_listings(client(), include_closed)
+    return sorted(rows, key=lambda r: (r["first_seen"] or "", r["id"]), reverse=True)
+
+
+@_cached()
+def job_boards():
+    return dbmod.load_job_boards(client())
+
+
+def refresh_listings():
+    """Read every source now (what the morning run does). Returns the stats, or None in
+    demo mode, which never fetches anything."""
+    if is_demo():
+        return None
+    stats = listings_mod.refresh(client(), today(), profile(), log=lambda *_: None)
+    refresh()
+    return stats

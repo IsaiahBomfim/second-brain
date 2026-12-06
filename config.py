@@ -100,6 +100,32 @@ CHAT_MODEL = "claude-haiku-5-5"
 # your skills and experience. You review everything before it's saved.
 RESUME_MODEL = "claude-haiku-5-5"
 RESUME_MAX_MB = 5
+
+# --- Internship finder: where listings come from (refreshed every morning) ---
+# Only public, allowed sources: company job boards on Greenhouse and Lever (their public
+# APIs), community-kept internship lists on GitHub, and optionally Adzuna. Never
+# LinkedIn, Indeed or Handshake.
+#
+# Community lists: public README tables, read once a day. Add or remove freely.
+INTERNSHIP_LISTS = {
+    "Simplify": "https://raw.githubusercontent.com/SimplifyJobs/Summer2027-Internships/dev/README.md",
+    "vanshb03": "https://raw.githubusercontent.com/vanshb03/Summer2027-Internships/main/README.md",
+    "SpeedyApply": "https://raw.githubusercontent.com/speedyapply/2027-SWE-College-Jobs/main/README.md",
+}
+# Company job boards: your target companies (from your profile) come first, then the
+# companies in your People list with the most people. Brewed finds each company's board
+# by trying its name on Greenhouse and Lever. If it guesses wrong or misses one, set it
+# here: {"WHOOP": "lever:whoop", "CarGurus": "greenhouse:cargurus"}.
+JOB_BOARDS = {}
+MAX_BOARD_COMPANIES = 150     # companies watched at most
+BOARD_DISCOVERY_PER_RUN = 60  # new companies looked up per morning (the rest follow)
+BOARD_RECHECK_DAYS = 30       # look again for a board that wasn't found after this long
+LISTING_STALE_DAYS = 14       # a listing no source has shown for this long counts as closed
+# Adzuna job search API (free tier): off unless you turn it on here AND add the
+# ADZUNA_APP_ID and ADZUNA_APP_KEY secrets (developer.adzuna.com).
+USE_ADZUNA = False
+ADZUNA_COUNTRY = "us"
+ADZUNA_MAX_CALLS = 5          # searches per morning (your roles, as internships)
 # "Send thank-you to <Name>": due this many days after the chat (high priority).
 THANK_YOU_DUE_DAYS = 1
 # "Follow up with <Name>": due this many days after the chat (4 weeks).

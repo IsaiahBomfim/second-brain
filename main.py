@@ -26,6 +26,7 @@ from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 
 import commands
+import listings
 import notify
 import topics
 import triage as triage_mod
@@ -37,7 +38,7 @@ from config import (
 )
 from db import (
     APPLICATION_MESSAGE_FIELDS, application_checked_ids, clear_old_raw_text, existing_gmail_ids, get_db,
-    link_tasks_to_applications, load_open_tasks, mark_nudged, recent_messages, save_briefing,
+    link_tasks_to_applications, load_open_tasks, load_profile, mark_nudged, recent_messages, save_briefing,
     save_messages, save_tasks, update_application_fields,
 )
 from network import record_message_interactions, refresh_companies
@@ -77,6 +78,10 @@ def parse_args():
     cmds.add_argument("--topics", action="store_true",
                       help="tag new and changed people with topics for the Brain graph "
                            "(no daily cap); shows the Claude cost and asks first")
+
+    finder = parser.add_argument_group("internship finder (run one, then exit)")
+    finder.add_argument("--refresh-listings", action="store_true",
+                        help="read every internship source now (the morning run does this daily)")
     return parser.parse_args()
 
 
@@ -101,13 +106,15 @@ def run_command(args, db, today):
         backfill_applications(db, today, args.days or 120)
     elif args.topics:
         tag_topics(db)
+    elif args.refresh_listings:
+        refresh_listings(db, today)
     else:
         return False
     return True
 
 
 COMMAND_FLAGS = ("list", "done", "people", "importance", "contacted", "backfill_people",
-                 "backfill_network", "backfill_applications", "topics")
+                 "backfill_network", "backfill_applications", "topics", "refresh_listings")
 
 
 def main():
@@ -220,6 +227,14 @@ def morning_run(args, today):
     except Exception as exc:     # noqa: BLE001 - topics are a nice-to-have
         print(f"Topics skipped today: {type(exc).__name__}: {exc}")
 
+    # Internship listings from job boards and community lists. Also never allowed to
+    # stop the briefing: a source that's down just keeps yesterday's listings.
+    step("Refreshing internship listings")
+    try:
+        refresh_listings(db, today)
+    except Exception as exc:     # noqa: BLE001 - the finder is a nice-to-have
+        print(f"Listings skipped today: {type(exc).__name__}: {exc}")
+
     # 3. Build the briefing from everything still open in the database.
     step("Building the briefing")
     reconnect = reconnect_list(db, today)
@@ -282,6 +297,13 @@ def estimate_cost(emails):
     output_tokens = 300 * len(emails)
     dollars = input_tokens / 1e6 * PRICE_INPUT_PER_M + output_tokens / 1e6 * PRICE_OUTPUT_PER_M
     return input_tokens, output_tokens, dollars
+
+
+def refresh_listings(db, today):
+    """Read every internship source (job boards, community lists, Adzuna if on)."""
+    email = (os.environ.get("MY_EMAIL") or "").strip().lower()
+    profile = load_profile(db, email) if email else None
+    return listings.refresh(db, today, profile)
 
 
 def tag_topics(db):

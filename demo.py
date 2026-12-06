@@ -41,6 +41,10 @@ DEFAULTS = {
     "notes": {"person_id": None, "company_id": None, "application_id": None},
     "interactions": {"person_id": None, "company_id": None, "summary": None, "source_message_id": None},
     "briefings": {"emailed": False, "reconnect": []},
+    "listings": {"company_id": None, "locations": [], "remote": False, "url": None, "description": None,
+                 "level": "internship", "category": None, "source": None, "feeds": [], "posted_date": None,
+                 "deadline": None, "closed_at": None},
+    "job_boards": {"ats": None, "slug": None},
 }
 
 
@@ -510,4 +514,152 @@ def build(today, people=150):
         "locations": ["Boston, MA", "New York, NY"], "remote_ok": True,
         "target_companies": [c["name"] for c in companies if c["is_target"]],
     }, DEMO_EMAIL) | {"updated_at": _stamp(D(-20), 9)}]   # fixed, so a date always gives the same data
+
+    t["listings"], t["job_boards"] = _listings(today, companies, ids)
     return t
+
+
+# ---------------------------------------------------------------------------
+# Internship listings (the finder): made-up roles at made-up companies
+# ---------------------------------------------------------------------------
+
+# (company, title, category, locations, eligibility line or "", level)
+LISTINGS = [
+    ("Lumen Field Sports Lab", "Sports Analytics Intern", "Data Science, AI & ML", ["Boston, MA"],
+     "Open to rising juniors and seniors.", "internship"),
+    ("Lumen Field Sports Lab", "Sophomore Insight Program: Performance Data", "Data Science, AI & ML",
+     ["Boston, MA"], "Built for first- and second-year students; no experience needed.", "internship"),
+    ("Northwind Analytics", "Data Analyst Intern", "Data Science, AI & ML", ["Boston, MA", "Remote"],
+     "Students graduating in 2028 or 2029.", "internship"),
+    ("Northwind Analytics", "Analytics Engineering Intern", "Software Engineering", ["New York, NY"],
+     "Rising seniors preferred.", "internship"),
+    ("Harborline Capital", "Summer Analyst, Investment Banking", "Quantitative Finance", ["New York, NY"],
+     "Rising juniors (Class of 2028).", "internship"),
+    ("Harborline Capital", "Early Insights Week", "Quantitative Finance", ["New York, NY", "Boston, MA"],
+     "For freshmen and sophomores exploring finance.", "internship"),
+    ("Harborline Capital", "Quantitative Research Intern", "Quantitative Finance", ["New York, NY"],
+     "", "internship"),
+    ("Copperleaf Consulting", "Business Analyst Intern", "Product Management", ["Boston, MA", "Chicago, IL"],
+     "Rising seniors (Class of 2028) only.", "internship"),
+    ("Copperleaf Consulting", "Sophomore Leadership Program", "Product Management", ["Boston, MA"],
+     "Open to sophomores of every major.", "internship"),
+    ("Nimbus AI", "Machine Learning Intern", "Data Science, AI & ML", ["San Francisco, CA", "Remote"],
+     "Pursuing a BS or MS; junior standing or above.", "internship"),
+    ("Nimbus AI", "Data Science Intern", "Data Science, AI & ML", ["San Francisco, CA"], "", "internship"),
+    ("Nimbus AI", "Software Engineer, New Grad", "Software Engineering", ["San Francisco, CA", "Seattle, WA"],
+     "Graduating between December 2026 and June 2027.", "entry"),
+    ("Starling Payments", "Product Analyst Intern", "Product Management", ["New York, NY", "Remote"],
+     "Rising juniors and seniors.", "internship"),
+    ("Starling Payments", "Software Engineering Intern", "Software Engineering", ["Austin, TX"],
+     "", "internship"),
+    ("Meridian Sports Group", "Business Intelligence Intern", "Data Science, AI & ML", ["Boston, MA"],
+     "Any class year welcome, including sophomores.", "internship"),
+    ("Meridian Sports Group", "Ticketing Strategy Intern", "Product Management", ["Boston, MA"],
+     "", "internship"),
+    ("Bayline Hockey Club", "Hockey Operations Analytics Intern", "Data Science, AI & ML", ["Boston, MA"],
+     "Juniors and seniors in a quantitative major.", "internship"),
+    ("Beacon Hill Data", "Data Engineering Co-op", "Software Engineering", ["Boston, MA"],
+     "Six-month co-op for students in a co-op program.", "internship"),
+    ("Beacon Hill Data", "Junior Data Analyst", "Data Science, AI & ML", ["Boston, MA"],
+     "Entry-level role for recent graduates.", "entry"),
+    ("Silverbirch Software", "Software Engineer Intern", "Software Engineering", ["Seattle, WA", "Remote"],
+     "Rising juniors and seniors.", "internship"),
+    ("Silverbirch Software", "Explore Program Intern", "Software Engineering", ["Seattle, WA"],
+     "For first- and second-year students.", "internship"),
+    ("Granite Peak Partners", "Private Equity Summer Analyst", "Quantitative Finance", ["New York, NY"],
+     "Class of 2028.", "internship"),
+    ("Pinecrest Bank", "Risk Analytics Intern", "Quantitative Finance", ["Boston, MA"], "", "internship"),
+    ("Pinecrest Bank", "Financial Analyst Development Program", "Quantitative Finance", ["Boston, MA"],
+     "Graduating seniors.", "entry"),
+    ("Fieldstone Insurance", "Actuarial Intern", "Quantitative Finance", ["Chicago, IL"],
+     "Sophomores and juniors with at least one actuarial exam welcome.", "internship"),
+    ("Bluefin Health", "Health Data Analyst Intern", "Data Science, AI & ML", ["Boston, MA", "Remote"],
+     "", "internship"),
+    ("Ironwood Health Partners", "Operations Analyst Intern", "Product Management", ["Atlanta, GA"],
+     "Rising seniors preferred.", "internship"),
+    ("Tidewater Media", "Audience Insights Intern", "Data Science, AI & ML", ["New York, NY"],
+     "", "internship"),
+    ("Saltmarsh Studios", "Marketing Analytics Intern", "Product Management", ["Los Angeles, CA"],
+     "Open to all class years.", "internship"),
+    ("Brightpath Learning", "Learning Data Intern", "Data Science, AI & ML", ["Remote"], "", "internship"),
+    ("Orchard & Vine Retail", "Merchandising Analytics Intern", "Data Science, AI & ML", ["New York, NY"],
+     "Rising juniors.", "internship"),
+    ("Foxglove Commerce", "Growth Analyst Intern", "Product Management", ["Austin, TX", "Remote"],
+     "", "internship"),
+    ("Wavecrest Robotics", "Hardware Test Intern", "Hardware", ["Denver, CO"],
+     "Juniors and seniors in engineering.", "internship"),
+    ("Lantern Labs", "AI Research Intern", "Data Science, AI & ML", ["San Francisco, CA"],
+     "PhD or MS students.", "internship"),
+    ("Kestrel Logistics", "Supply Chain Analyst Intern", "Product Management", ["Chicago, IL"],
+     "", "internship"),
+    ("Hollowbrook Civic Tech", "Civic Data Fellow (Summer)", "Data Science, AI & ML", ["Washington, DC"],
+     "Undergraduates of any year.", "internship"),
+    ("Summit Arc Consulting", "Strategy Consulting Intern", "Product Management", ["Boston, MA", "New York, NY"],
+     "Rising seniors.", "internship"),
+    ("Redwood Row Advisors", "Wealth Management Summer Analyst", "Quantitative Finance", ["Boston, MA"],
+     "Sophomores and juniors.", "internship"),
+    ("Quarry Street Ventures", "Venture Analyst Intern", "Quantitative Finance", ["Boston, MA"], "", "internship"),
+    ("Evergreen Grid", "Energy Data Intern", "Data Science, AI & ML", ["Denver, CO", "Remote"], "", "internship"),
+    ("Cobalt Ridge Energy", "Data Science Co-op", "Data Science, AI & ML", ["Austin, TX"],
+     "Juniors in a co-op program.", "internship"),
+    ("Marigold Brands", "Consumer Insights Intern", "Data Science, AI & ML", ["Chicago, IL"], "", "internship"),
+    # Companies you don't know anyone at (they come from the community lists).
+    ("Polestar Freightworks", "Data Analyst Intern", "Data Science, AI & ML", ["Chicago, IL"],
+     "", "internship"),
+    ("Riverbend Arena Group", "Fan Analytics Intern", "Data Science, AI & ML", ["New York, NY"],
+     "Open to sophomores and juniors.", "internship"),
+    ("Ashgrove Mutual", "Investment Analyst Intern", "Quantitative Finance", ["Boston, MA"],
+     "", "internship"),
+    ("Clearwater Biotech", "Bioinformatics Intern", "Data Science, AI & ML", ["Boston, MA"],
+     "Rising seniors in biology or CS.", "internship"),
+]
+# Board each made-up company "uses" (None: not found, so only the lists cover it).
+DEMO_BOARDS = {"Lumen Field Sports Lab": "greenhouse", "Northwind Analytics": "greenhouse",
+               "Harborline Capital": "greenhouse", "Copperleaf Consulting": "lever", "Nimbus AI": "greenhouse",
+               "Starling Payments": "lever", "Meridian Sports Group": "lever", "Beacon Hill Data": "greenhouse",
+               "Silverbirch Software": "greenhouse", "Bluefin Health": None, "Granite Peak Partners": None,
+               "Pinecrest Bank": "lever", "Bayline Hockey Club": None, "Tidewater Media": None}
+DUTIES = {
+    "Data Science, AI & ML": "Clean and analyze data in SQL and Python, build dashboards in Tableau, "
+                             "and present findings to the team every other week.",
+    "Software Engineering": "Ship features with a small team: write Python or TypeScript, review code, "
+                            "and learn how we test and deploy.",
+    "Quantitative Finance": "Build models in Excel and Python, research companies and markets, and "
+                            "support senior analysts on live work.",
+    "Product Management": "Interview users, size problems with data, and help turn findings into "
+                          "plans with product and operations leads.",
+    "Hardware": "Run test plans on prototypes, log results and help debug failures with the hardware team.",
+}
+
+
+def _listings(today, companies, ids):
+    """Open, new and closed listings, plus which companies have a job board."""
+    rnd = random.Random(SEED + 7)     # its own stream, so the rest of the demo stays the same
+    D = lambda n: today + timedelta(days=n)     # noqa: E731
+    by_name = {c["name"]: c for c in companies}
+    rows = []
+    for i, (company, title, category, places, who, level) in enumerate(LISTINGS):
+        ats = DEMO_BOARDS.get(company)
+        slug = _key(company).replace(" ", "")
+        feeds = ([f"{ats}:{slug}"] if ats else []) + rnd.sample(
+            ["github:Simplify", "github:vanshb03", "github:SpeedyApply"], k=rnd.choice([0, 1, 1, 2]) if ats else 1)
+        first_seen = D(0) if i % 6 == 0 else D(-rnd.choice([1, 2, 4, 7, 11, 16, 23, 30]))
+        closed = D(-rnd.randint(0, 3)) if i % 11 == 5 else None
+        deadline = D(rnd.choice([2, 5, 7, 12, 20, 34, 45])) if i % 3 == 1 else None
+        when = f", summer {today.year + 1}" if level == "internship" else ""
+        about = f"{title} at {company}{when}. {DUTIES[category]} {who}".strip()
+        rows.append({
+            "id": next(ids), "dedupe_key": f"{_key(company)}|{_key(title)}", "company": company,
+            "company_id": by_name[company]["id"] if company in by_name else None, "title": title,
+            "locations": places, "remote": "Remote" in places, "url": None,
+            "description": about + " Paid, 10 to 12 weeks." * (level == "internship"),
+            "level": level, "category": category, "source": ats or "github", "feeds": sorted(feeds),
+            "posted_date": _iso(first_seen - timedelta(days=rnd.randint(0, 3))),
+            "deadline": _iso(deadline) if deadline else None,
+            "first_seen": _iso(first_seen), "last_seen": _iso(closed - timedelta(days=1) if closed else today),
+            "closed_at": _iso(closed) if closed else None, "created_at": _stamp(first_seen, 7),
+        })
+    boards = [{"company_key": _key(name), "company": name, "ats": ats,
+               "slug": _key(name).replace(" ", "") if ats else None, "checked_at": _iso(D(-rnd.randint(1, 25)))}
+              for name, ats in DEMO_BOARDS.items()]
+    return rows, boards

@@ -82,6 +82,9 @@ jobs:
           MY_EMAIL: ${{ secrets.MY_EMAIL }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}   # phone pushes (names and counts only)
           APP_URL: ${{ secrets.APP_URL }}         # tapping the push opens the app
+          # Optional, only used when USE_ADZUNA is on in config.py (free key at developer.adzuna.com).
+          ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
+          ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
           # Scheduled runs have no inputs, so DRY_RUN is empty and the email is sent.
           DRY_RUN: ${{ inputs.dry_run }}
         run: |

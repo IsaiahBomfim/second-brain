@@ -43,6 +43,7 @@ Gmail search queries ──> gmail_source.py ──> skip already-seen (db.py)
 | `webapp/theme.py`, `webapp/styles.css` | The custom CSS every page loads (cards, buttons, phone tweaks) |
 | `student_profile.py` | Your internship-search profile, and reading your resume with Claude |
 | `webapp/profile_form.py`, `webapp/onboarding.py` | The profile form (Settings and the first-visit set-up) |
+| `listings.py` | Internship listings: company job boards, community lists on GitHub, optional Adzuna; merging and closing |
 | `webapp/welcome.py`, `webapp/empty.py` | The first-login welcome screen, and what each page shows before it has data |
 
 ## Setup (in this order)
@@ -114,6 +115,7 @@ In the GitHub repo: **Settings**, then **Secrets and variables**, then **Actions
 | `MY_EMAIL` | your Gmail address |
 | `NTFY_TOPIC` | your private ntfy topic name (see "Phone pushes" below) |
 | `APP_URL` | your Streamlit app's address (after deploying; tapping a push opens it) |
+| `ADZUNA_APP_ID`, `ADZUNA_APP_KEY` | optional: a free Adzuna developer key, only if you turn on `USE_ADZUNA` |
 
 Secrets are encrypted and never shown in logs. If you re-run `auth_setup.py`,
 update `GOOGLE_REFRESH_TOKEN` here too.
@@ -252,6 +254,7 @@ python main.py --backfill-network         # people + companies + interactions (s
 python main.py --backfill-applications --days 120   # one-time: find past applications (asks first)
 python main.py --topics                   # tag people with topics now, e.g. after a LinkedIn import (asks first)
 python main.py --test-push                # send a test notification to your phone
+python main.py --refresh-listings         # read every internship source now (the morning run does this daily)
 ```
 
 ### Job applications
@@ -288,6 +291,37 @@ form for you to check and edit (experience is an editable table) before you pres
 The PDF is sent once and never stored; only what you save is kept. In demo mode the
 file isn't read or sent anywhere: a sample result fills in so you can try the review
 step.
+
+### Internship finder: where listings come from
+
+Every morning, before the briefing, the run collects open internships (and a few
+entry-level roles) from public sources only. Never LinkedIn, Indeed or Handshake.
+**Re-run `schema.sql`** to add the `listings` and `job_boards` tables.
+
+- **Company job boards.** Greenhouse and Lever publish each company's open jobs through
+  a public API. Brewed watches your target companies first, then the companies where
+  you know the most people (up to `MAX_BOARD_COMPANIES`). It finds a company's board by
+  trying its name (a Greenhouse board must say it belongs to that company) and
+  remembers the answer for `BOARD_RECHECK_DAYS`. If it picks the wrong one or misses
+  one, set it in `JOB_BOARDS` in `config.py`, e.g. `{"WHOOP": "lever:whoop"}`.
+- **Community lists on GitHub** (`INTERNSHIP_LISTS`): the summer internship tables
+  students keep in public READMEs. Rows marked 🔒 (closed) are skipped.
+- **Adzuna (optional, off).** Set `USE_ADZUNA = True` and add the `ADZUNA_APP_ID` and
+  `ADZUNA_APP_KEY` secrets (free developer key). It searches your profile's roles plus
+  "intern", at most `ADZUNA_MAX_CALLS` searches a day.
+
+Only titles that say intern, internship, co-op, summer analyst, early insight,
+sophomore program and the like are kept (plus new grad / entry level). The same role
+on several sources becomes one listing (company + title, ignoring the year), with the
+company's own board winning for the link and description. A listing is **closed** when
+every source that had it was read today and none has it any more; a source that's
+down never closes anything, but a listing no source has shown for
+`LISTING_STALE_DAYS` is closed too. If it comes back, it reopens. Requests only ever
+contain company names, your role keywords (Adzuna) and the list addresses.
+
+**Settings** shows how many listings each source has, when they were last refreshed,
+a **Refresh now** button and a preview of the newest listings. Ranking and the finder
+page come next. In demo mode the listings are made up and nothing is fetched.
 
 ### Keeping connections warm
 

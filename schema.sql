@@ -279,6 +279,45 @@ create table if not exists profiles (
 );
 alter table profiles enable row level security;
 
+-- Open internships (and a few entry-level roles) from company job boards (Greenhouse,
+-- Lever), community lists on GitHub and, optionally, Adzuna. Refreshed every morning.
+-- One row per company + role, however many sources list it (dedupe_key). closed_at is
+-- set when the role disappears from every source that had it.
+create table if not exists listings (
+    id          bigint generated always as identity primary key,
+    dedupe_key  text not null unique,            -- "cargurus|data science intern"
+    company     text not null,
+    company_id  bigint references companies (id) on delete set null,
+    title       text not null,
+    locations   text[] not null default '{}',
+    remote      boolean not null default false,
+    url         text,                             -- where to apply
+    description text,                             -- plain text, from the job board
+    level       text,                             -- 'internship' or 'entry'
+    category    text,                             -- "Software Engineering", "Data Science, AI & ML"
+    source      text,                             -- whose details are shown: greenhouse, lever, github, adzuna
+    feeds       text[] not null default '{}',     -- every source that lists it ("lever:whoop")
+    posted_date date,
+    deadline    date,
+    first_seen  date not null default current_date,
+    last_seen   date not null default current_date,
+    closed_at   date,
+    created_at  timestamptz not null default now()
+);
+create index if not exists listings_open on listings (closed_at, first_seen);
+alter table listings enable row level security;
+
+-- Which job board each watched company uses, found by trying its name (ats is null
+-- when none was found; looked up again after BOARD_RECHECK_DAYS).
+create table if not exists job_boards (
+    company_key text primary key,                 -- network.company_key(name)
+    company     text not null,
+    ats         text,                             -- 'greenhouse', 'lever' or null
+    slug        text,
+    checked_at  date not null default current_date
+);
+alter table job_boards enable row level security;
+
 -- ============================================================================
 -- Security
 -- ============================================================================
