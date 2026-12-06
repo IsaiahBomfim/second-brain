@@ -30,6 +30,7 @@ Gmail search queries ──> gmail_source.py ──> skip already-seen (db.py)
 | `notify.py` | Phone pushes with ntfy: the morning summary and failure alerts |
 | `topics.py` | Claude tags each person with 1-3 topics so people with shared interests link up |
 | `briefing.py` | Builds the phone-friendly briefing (plain text, plus an HTML version for the email) |
+| `demo.py` | Demo mode: a made-up network kept in memory (never in your database) |
 | `design.py` | The design system: every color, font and size (the app, the Brain graph and the email read it) |
 | `commands.py` | Terminal commands for tasks and people |
 | `main.py` | Runs everything; `--dry-run`, `--days`, and the commands below |
@@ -206,6 +207,15 @@ short labels are sent to the graph, never email text.
    streamlit run app.py
    ```
    It opens http://localhost:8501. Log in with Google; any other account sees "Access denied."
+
+**Demo mode.** To show the app without your real data, turn on **Demo mode** in the
+sidebar, or open the app with `?demo=1` at the end of the address. Every page then shows
+a made-up network: about 150 people at 30 invented companies, six months of chats with a
+mix of warm and cold contacts, 8 applications, upcoming events, tasks and a briefing. A
+violet **DEMO** badge sits at the top of every page. Buttons work, but they change an
+in-memory copy that belongs to that browser tab only, never Supabase, and demo mode never
+calls Claude. Reloading keeps you in the demo with fresh data; **Reset demo data** does
+the same without reloading. Turn the toggle off to see your own data again.
 
 The app caches data for 1 minute (🔄 refreshes). Done and Snooze save to Supabase
 immediately and behave exactly like `--done` in the terminal.

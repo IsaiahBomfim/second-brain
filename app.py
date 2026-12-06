@@ -6,7 +6,7 @@ This file is the front door: it sets up the page, makes sure the visitor is YOU
 
 import streamlit as st
 
-from webapp import theme
+from webapp import data, theme
 
 # No global page_title: each page's title (below) names the browser tab.
 st.set_page_config(page_icon="🧠")
@@ -60,8 +60,34 @@ nav = st.navigation(pages, position="top")
 # centered here and wide in the page) can leave the page flipping between them.
 st.set_page_config(layout="wide" if nav.url_path in WIDE_PAGES else "centered")
 
+# DEMO MODE (see demo.py). On the first load, a link with ?demo=1 turns it on; after
+# that the sidebar toggle decides. While it's on, ?demo=1 stays in the address, so
+# reloading the page (a new session) stays in the demo instead of showing real data.
+if data.DEMO_KEY not in st.session_state:
+    st.session_state[data.DEMO_KEY] = st.query_params.get("demo", "").lower() in ("1", "true", "yes", "on")
+
+
+
+
+def _demo_toggled():
+    st.session_state[data.DEMO_KEY] = st.session_state.demo_toggle
+
+
 with st.sidebar:
     st.caption(f"Logged in as {st.user.get('email')}")
+    st.toggle("Demo mode", value=data.is_demo(), key="demo_toggle", on_change=_demo_toggled,
+              help="Swap in a made-up network to show the app without your real data. "
+                   "Buttons work, but changes only last until you reload or close the page.")
+    if data.is_demo():
+        st.button("Reset demo data", on_click=data.reset_demo, icon=":material/restart_alt:")
     st.button("Log out", on_click=st.logout)
+
+if data.is_demo():
+    st.query_params["demo"] = "1"
+    with st.container(horizontal=True, vertical_alignment="center", gap="small", key="demo_banner"):
+        st.badge("DEMO", icon=":material/science:", color="violet")
+        st.caption("Made-up people and companies, not your real data. Changes reset when you reload.")
+else:
+    st.query_params.pop("demo", None)
 
 nav.run()

@@ -3,8 +3,14 @@
 Reads are cached for 60 seconds (st.cache_data), so flipping between pages is fast
 and Supabase isn't hit on every click. Every write clears the cache, so you see
 your change right away. The 🔄 button calls refresh().
+
+DEMO MODE: every read and write goes through client(). In demo mode that's an
+in-memory copy of fake data (demo.py) kept in this browser session only, so the
+pages and buttons work exactly the same but never touch Supabase or Claude.
 """
 
+import copy
+import functools
 import os
 from datetime import datetime
 from pathlib import Path
@@ -19,6 +25,7 @@ import actions
 import applications as apps
 import chats
 import db as dbmod
+import demo
 import linkedin
 import people as people_mod
 from config import TIMEZONE
@@ -27,10 +34,68 @@ from warmth import score_people
 CACHE_SECONDS = 60
 
 
-@st.cache_resource
 def client():
+    """The database: your real Supabase, or this session's demo copy in demo mode."""
+    return _demo_db() if is_demo() else _supabase()
+
+
+@st.cache_resource
+def _supabase():
     """One Supabase connection for the whole app, using Streamlit secrets."""
     return create_client(st.secrets["SUPABASE_URL"], st.secrets["SUPABASE_KEY"])
+
+
+# ---------------------------------------------------------------------------
+# Demo mode
+# ---------------------------------------------------------------------------
+
+DEMO_KEY = "demo_on"        # st.session_state[DEMO_KEY]: True while demo mode is on
+
+
+def is_demo():
+    return bool(st.session_state.get(DEMO_KEY, False))
+
+
+@st.cache_data(show_spinner="Making up a network…", max_entries=2)
+def _demo_tables(day):
+    """The fake data for a date (made once per day, shared by every session)."""
+    return demo.build(day)
+
+
+def _demo_db():
+    """This session's demo database. Buttons change it; nothing else sees it."""
+    db = st.session_state.get("_demo_db")
+    if db is None or st.session_state.get("_demo_day") != today():
+        db = st.session_state["_demo_db"] = demo.MemoryDB(_demo_tables(today()))
+        st.session_state["_demo_day"] = today()
+        st.session_state["_demo_memo"] = {}
+    return db
+
+
+def reset_demo():
+    """Throw away this session's demo changes and start from fresh fake data."""
+    for k in ("_demo_db", "_demo_day", "_demo_memo"):
+        st.session_state.pop(k, None)
+
+
+def _cached(**options):
+    """st.cache_data for real data; in demo mode, a per-session memo that's redone
+    whenever the demo data changes (so demo sessions never share or see real data)."""
+    def wrap(func):
+        real = st.cache_data(**{"ttl": CACHE_SECONDS, "show_spinner": False, **options})(func)
+
+        @functools.wraps(func)
+        def call(*args, **kwargs):
+            if not is_demo():
+                return real(*args, **kwargs)
+            db = _demo_db()
+            memo = st.session_state.setdefault("_demo_memo", {})
+            key = (func.__name__, repr(args), repr(sorted(kwargs.items())))
+            if key not in memo or memo[key][0] != db.version:
+                memo[key] = (db.version, func(*args, **kwargs))
+            return copy.deepcopy(memo[key][1])
+        return call
+    return wrap
 
 
 # Locally, the app can use the same ANTHROPIC_API_KEY as the terminal commands (.env).
@@ -42,6 +107,8 @@ def claude():
     """Claude client for LOG A CHAT, or None if there's no ANTHROPIC_API_KEY in
     .streamlit/secrets.toml or .env (then the messages fall back to simple templates).
     Looked up on every save, so adding the key works without restarting the app."""
+    if is_demo():
+        return None      # demo mode never calls Claude (no cost, nothing sent anywhere)
     key = st.secrets.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_API_KEY")
     return _claude_client(key) if key else None
 
@@ -56,36 +123,39 @@ def today():
 
 
 def refresh():
-    st.cache_data.clear()
+    if is_demo():
+        st.session_state["_demo_memo"] = {}
+    else:
+        st.cache_data.clear()
 
 
 # ---------------------------------------------------------------------------
 # Cached reads (never include raw email text)
 # ---------------------------------------------------------------------------
 
-@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+@_cached()
 def open_tasks():
     return dbmod.load_open_tasks(client())
 
 
-@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+@_cached()
 def people():
     """People with warmth scores added."""
     rows = dbmod.load_people(client())
     return score_people(rows, interactions(), today())
 
 
-@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+@_cached()
 def interactions():
     return dbmod.load_interactions(client())
 
 
-@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+@_cached()
 def companies():
     return dbmod.load_companies(client())
 
 
-@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+@_cached()
 def latest_briefing():
     """The most recent saved briefing, or None."""
     rows = (client().table("briefings").select("date, subject, text, reconnect")
@@ -93,12 +163,12 @@ def latest_briefing():
     return rows[0] if rows else None
 
 
-@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+@_cached()
 def applications():
     return dbmod.load_applications(client())
 
 
-@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+@_cached()
 def application_notes():
     """{application_id: [notes, newest first]}."""
     notes = {}
@@ -107,28 +177,28 @@ def application_notes():
     return notes
 
 
-@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+@_cached()
 def person_notes(person_id):
     return dbmod.load_notes(client(), person_id)
 
 
-@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+@_cached()
 def people_raw():
     """People rows without warmth (the Brain page scores them as of a past date)."""
     return dbmod.load_people(client())
 
 
-@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+@_cached()
 def all_notes():
     return dbmod.load_all_notes(client())
 
 
-@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+@_cached()
 def event_tasks():
     return dbmod.load_event_tasks(client())
 
 
-@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+@_cached()
 def topics():
     """(topics, person_topics). Empty until schema.sql has been re-run for Brain v2."""
     try:
@@ -145,7 +215,7 @@ def person_topic_names(person_id):
                   if pt["person_id"] == person_id and pt["topic_id"] in names)
 
 
-@st.cache_data(ttl=CACHE_SECONDS, show_spinner=False)
+@_cached()
 def brain_structure(show_me=False):
     """The Brain graph's nodes and links (rebuilt only when the data changes)."""
     import brain   # here, not at the top: only the Brain page needs it
@@ -155,7 +225,7 @@ def brain_structure(show_me=False):
                                  topics=all_topics, person_topics=person_topics, show_me=show_me)
 
 
-@st.cache_data(ttl=6 * 3600, show_spinner="Writing check-in lines…")
+@_cached(ttl=6 * 3600, show_spinner="Writing check-in lines…")
 def check_in_lines(person_ids, day):
     """{person_id: line} for "Who should I reach out to?". Reuses this morning's
     RECONNECT lines; Claude writes the rest (a simple template if there's no key).
@@ -236,7 +306,7 @@ def add_application_note(application, text):
     refresh()
 
 
-@st.cache_data(ttl=CACHE_SECONDS, show_spinner="Reading your connections…", max_entries=2)
+@_cached(show_spinner="Reading your connections…", max_entries=2)
 def plan_linkedin_import(file_bytes):
     """What importing this Connections.csv would do (nothing is saved yet).
     Raises ValueError if it isn't LinkedIn's connections file."""
@@ -263,5 +333,8 @@ def log_chat(person_id, new_name, company, role, kind, day, notes, thank_you, fo
         or person.get("company")
     result = chats.save_chat(db, claude(), person, company_name, kind, day, notes, today(),
                              thank_you=thank_you, follow_up=follow_up)
+    if is_demo():
+        result["warning"] = ("Demo mode doesn't use Claude, so the messages are simple templates "
+                             "and promises in your notes aren't turned into tasks.")
     refresh()
     return person, result
