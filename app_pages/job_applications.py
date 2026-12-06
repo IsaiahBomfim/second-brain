@@ -11,6 +11,7 @@ import streamlit as st
 from applications import ACTIVE, CLOSED, STATUSES, stats
 from config import GHOSTED_AFTER_DAYS, WAITING_DAYS
 from webapp import cards, data
+from webapp.empty import empty_state
 
 
 LABELS = {s: s.title() for s in STATUSES}
@@ -84,6 +85,14 @@ def _step_done(app):
     st.toast(f"Done: {app.get('next_step') or 'next step'}", icon=":material/check_circle:")
 
 
+if not apps:
+    if empty_state("applications", "work", "Track your job applications",
+                   "Every application on one board, from Applied to Offer. The morning run adds "
+                   "them from recruiting emails, or you can add one yourself.",
+                   "Add an application", button_icon=":material/add:"):
+        add_dialog()
+    st.stop()
+
 # ---- Stats --------------------------------------------------------------------
 s = stats(apps, today)
 rate = f"{round(100 * s['interviews'] / s['counted'])}%" if s["counted"] else "–"
@@ -107,10 +116,7 @@ shown = [a for a in apps
          if all(w in f"{a['company_name']} {a['role']} {a.get('location') or ''}".lower() for w in words)]
 shown.sort(key=lambda a: a.get("last_update_date") or a.get("applied_date") or "", reverse=True)
 
-if not apps:
-    st.info("No applications yet. The morning run adds them from recruiting emails, or tap "
-            "**Add**. To find past ones, run `python main.py --backfill-applications`.")
-elif not shown:
+if not shown:
     st.info("Nothing matches your search.")
 
 

@@ -10,6 +10,7 @@ import streamlit as st
 
 import brain
 from webapp import cards, data, person_view
+from webapp.empty import empty_state, go_import_linkedin
 from webapp.graph_component import brain_graph
 
 
@@ -23,6 +24,13 @@ today = data.today()
 cards.page_header("Brain")
 
 people_raw = data.people_raw()
+if not people_raw:
+    if empty_state("brain", "hub", "See your network as a map",
+                   "The Brain draws everyone you know as a 3D graph, linked to their companies, "
+                   "topics and your applications, and suggests who to reach out to. It needs people first.",
+                   "Import LinkedIn", button_icon=":material/upload_file:"):
+        go_import_linkedin()
+    st.stop()
 people_now = data.people()            # scored as of today (for the panel and reach-out)
 people_by_id = {p["id"]: p for p in people_now}
 companies = data.companies()

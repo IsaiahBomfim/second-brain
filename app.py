@@ -7,7 +7,7 @@ This file is the front door: it sets up the page, makes sure the visitor is YOU
 import streamlit as st
 
 from config import APP_EMOJI, APP_NAME, APP_TAGLINE
-from webapp import data, theme
+from webapp import data, theme, welcome
 
 # The browser tab says "Today · Brewed" (set below, once the page is known).
 st.set_page_config(page_icon=APP_EMOJI)
@@ -84,6 +84,8 @@ with st.sidebar:
                    "Buttons work, but changes only last until you reload or close the page.")
     if data.is_demo():
         st.button("Reset demo data", on_click=data.reset_demo, icon=":material/restart_alt:")
+    st.button(f"About {APP_NAME}", on_click=welcome.open_on, args=(nav.url_path,),
+              icon=":material/info:")
     st.button("Log out", on_click=st.logout)
 
 if data.is_demo():
@@ -93,5 +95,10 @@ if data.is_demo():
         st.caption("Made-up people and companies, not your real data. Changes reset when you reload.")
 else:
     st.query_params.pop("demo", None)
+
+# The first time someone logs in, the welcome screen shows instead of the page.
+if welcome.should_show(nav.url_path, st.user.get("email")):
+    welcome.render()
+    st.stop()
 
 nav.run()

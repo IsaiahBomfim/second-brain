@@ -10,6 +10,7 @@ import streamlit as st
 from briefing import fmt_day, fmt_time
 from webapp import calendar_items as cal
 from webapp import cards, data
+from webapp.empty import empty_state
 
 today = data.today()
 cards.page_header("Calendar")
@@ -36,6 +37,14 @@ def _go_today():
 people_by_id = data.people_by_id()
 items = cal.build_items(data.open_tasks(), data.applications(), data.companies_by_id())
 days = cal.by_day(items)
+
+if not items:
+    if empty_state("calendar", "calendar_month", "Nothing on your calendar yet",
+                   "Tasks with due dates, events from your email, and application deadlines show up "
+                   "here by day. Logging a chat adds thank-you and follow-up dates.",
+                   "Log a chat", button_icon=":material/forum:"):
+        st.switch_page("app_pages/log_chat.py")
+    st.stop()
 
 
 # ---- Item details (pop-up) -------------------------------------------------

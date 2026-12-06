@@ -34,6 +34,40 @@ from warmth import score_people
 CACHE_SECONDS = 60
 
 
+# ---------------------------------------------------------------------------
+# First-time welcome (per login email; works the same in demo mode)
+# ---------------------------------------------------------------------------
+
+WELCOMED_KEY = "welcomed"
+
+
+def seen_welcome(email):
+    """Has this login seen the welcome screen before? Asks Supabase once per session.
+    If the user_state table is missing (schema.sql not re-run) or the database can't be
+    reached, says no: the welcome then shows once per browser session instead."""
+    state = st.session_state
+    if WELCOMED_KEY not in state:
+        try:
+            rows = (_supabase().table("user_state").select("email")
+                    .eq("email", (email or "").lower()).limit(1).execute().data)
+            state[WELCOMED_KEY] = bool(rows) and bool(email)
+        except Exception:
+            state[WELCOMED_KEY] = False
+    return state[WELCOMED_KEY]
+
+
+def mark_welcomed(email):
+    """Remember that this login has seen the welcome (in Supabase if possible)."""
+    st.session_state[WELCOMED_KEY] = True
+    if not email:
+        return
+    try:
+        _supabase().table("user_state").upsert({"email": email.lower()}, on_conflict="email",
+                                                 ignore_duplicates=True).execute()
+    except Exception:
+        pass   # no table yet: the session flag above still hides it until the next visit
+
+
 def client():
     """The database: your real Supabase, or this session's demo copy in demo mode."""
     return _demo_db() if is_demo() else _supabase()

@@ -7,8 +7,9 @@ task, and a task for anything you promised (see chats.py).
 import streamlit as st
 
 from chats import CHAT_KINDS
-from config import FOLLOW_UP_DUE_DAYS, THANK_YOU_DUE_DAYS
+from config import APP_NAME, FOLLOW_UP_DUE_DAYS, THANK_YOU_DUE_DAYS
 from webapp import cards, data
+from webapp.empty import empty_state, go_import_linkedin
 
 today = data.today()
 cards.page_header("Log a chat")
@@ -85,6 +86,15 @@ if result:
             if st.button("Dismiss", key="chat_dismiss", type="tertiary"):
                 state.pop("chat_result")
                 st.rerun()
+
+# ---- First time: no one to pick yet --------------------------------------------
+if not people and not result:
+    if empty_state("log_chat", "forum", "Log your first chat",
+                   "Had a coffee chat, call or event? Type their name and a few notes below. "
+                   f"{APP_NAME} saves it and writes your thank-you and follow-up tasks. "
+                   "Import LinkedIn first to pick people from a list.",
+                   "Import LinkedIn", button_icon=":material/upload_file:", primary=False):
+        go_import_linkedin()
 
 # ---- The form -----------------------------------------------------------------
 choice = st.selectbox("Who", list(by_id), format_func=person_label, index=None, key="chat_person",

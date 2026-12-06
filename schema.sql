@@ -245,6 +245,18 @@ alter table applications enable row level security;
 alter table briefings    enable row level security;
 
 -- ============================================================================
+-- First-time experience
+-- ============================================================================
+
+-- One row per person who has logged in to the app: when they first saw the welcome
+-- screen, so it only shows once. Holds the login email only, never any other data.
+create table if not exists user_state (
+    email       text primary key,            -- lowercased login email
+    welcomed_at timestamptz not null default now()
+);
+alter table user_state enable row level security;
+
+-- ============================================================================
 -- Security
 -- ============================================================================
 

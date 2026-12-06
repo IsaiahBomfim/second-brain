@@ -6,6 +6,7 @@ import streamlit as st
 
 import linkedin
 from webapp import cards, data
+from webapp.empty import LINKEDIN_FLAG, empty_state
 
 PAGE_SIZE = 20
 SORTS = {
@@ -62,7 +63,18 @@ def linkedin_dialog():
         st.rerun()
 
 
+# Sent here by "Import LinkedIn" on the welcome screen or another page's empty state.
+if st.session_state.pop(LINKEDIN_FLAG, False):
+    linkedin_dialog()
+
 people = data.people()
+if not people:
+    if empty_state("people", "group", "Everyone you know, in one place",
+                   "People shows who you've talked to, how warm each connection is, and who's going "
+                   "cold. Start by importing your LinkedIn connections (takes about a minute).",
+                   "Import LinkedIn", button_icon=":material/upload_file:"):
+        linkedin_dialog()
+    st.stop()
 companies_by_id = data.companies_by_id()
 open_tasks = Counter(t["person_id"] for t in data.open_tasks() if t.get("person_id"))
 for p in people:

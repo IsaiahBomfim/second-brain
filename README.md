@@ -41,6 +41,7 @@ Gmail search queries ──> gmail_source.py ──> skip already-seen (db.py)
 | `.github/workflows/briefing.yml` | The daily schedule |
 | `.streamlit/config.toml` | Streamlit's theme (repeats design.py's main colors) |
 | `webapp/theme.py`, `webapp/styles.css` | The custom CSS every page loads (cards, buttons, phone tweaks) |
+| `webapp/welcome.py`, `webapp/empty.py` | The first-login welcome screen, and what each page shows before it has data |
 
 ## Setup (in this order)
 
@@ -219,6 +220,15 @@ violet **DEMO** badge sits at the top of every page. Buttons work, but they chan
 in-memory copy that belongs to that browser tab only, never Supabase, and demo mode never
 calls Claude. Reloading keeps you in the demo with fresh data; **Reset demo data** does
 the same without reloading. Turn the toggle off to see your own data again.
+
+**First visit.** The first time an account logs in, a welcome screen explains the app in
+three points and offers three ways to start: **Log a chat**, **Import LinkedIn**, or
+**Try demo mode** (or **Skip for now**). It shows once per account, remembered in the
+`user_state` table (just the login email and when), so **re-run `schema.sql`** after this
+update. Without that table it still works but comes back on each new visit. Reopen it
+any time with **About Brewed** in the sidebar. Every page also has a helpful empty state:
+before there's anything to show, it says what the page is for and gives one button to
+get started (for example, People offers **Import LinkedIn**).
 
 The app caches data for 1 minute (🔄 refreshes). Done and Snooze save to Supabase
 immediately and behave exactly like `--done` in the terminal.

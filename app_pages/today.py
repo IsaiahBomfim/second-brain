@@ -7,6 +7,7 @@ import streamlit as st
 from briefing import fmt_day
 from people import _fallback_line, going_cold
 from webapp import cards, data
+from webapp.empty import empty_state
 
 today = data.today()
 
@@ -16,6 +17,15 @@ st.caption(f"{today:%A, %B} {today.day}")
 
 tasks = data.open_tasks()
 people_by_id = data.people_by_id()
+
+# Brand new: no tasks, no briefing, no people yet.
+if not tasks and not people_by_id and not data.latest_briefing():
+    if empty_state("today", "wb_sunny", "Your day starts here",
+                   "Each morning, Today shows your briefing, what's due, connection requests, "
+                   "and who's going cold. Log a coffee chat or call to get your first follow-ups.",
+                   "Log a chat", button_icon=":material/forum:"):
+        st.switch_page("app_pages/log_chat.py")
+    st.stop()
 
 active = [t for t in tasks if not cards.is_snoozed(t, today)]
 snoozed = [t for t in tasks if cards.is_snoozed(t, today)]
