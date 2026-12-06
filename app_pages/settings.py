@@ -1,4 +1,5 @@
-"""SETTINGS: your internship-search profile, and where internship listings come from.
+"""SETTINGS: your internship-search profile, where internship listings come from, and
+how they match your profile.
 
 Opened from the sidebar. The profile is the same form as the onboarding screen
 (webapp/profile_form.py). The sources section shows what the morning run found
@@ -11,7 +12,8 @@ from datetime import date
 import pandas as pd
 import streamlit as st
 
-from config import INTERNSHIP_LISTS, USE_ADZUNA
+from config import INTERNSHIP_LISTS, MATCH_TOP_N, USE_ADZUNA
+import matching
 from webapp import cards, data, profile_form
 
 cards.page_header("Settings")
@@ -76,21 +78,66 @@ with st.container(border=True, key="sources"):
                     st.warning("Couldn't read: " + ", ".join(stats["failed"][:10])
                                + ". Their listings stay as they were.")
 
-    if open_rows:
-        st.markdown("**Newest listings**")
-        preview = pd.DataFrame([{
-            "Company": r["company"], "Role": r["title"], "Location": ", ".join(r["locations"][:3])
-            + (f" +{len(r['locations']) - 3}" if len(r["locations"]) > 3 else ""),
-            "Level": "Internship" if r["level"] == "internship" else "Entry level",
-            "Found": r["first_seen"], "Deadline": r["deadline"], "Link": r["url"],
-        } for r in open_rows[:200]])
-        for col in ("Found", "Deadline"):
-            preview[col] = pd.to_datetime(preview[col]).dt.date
+# ---------------------------------------------------------------------------
+# Matches: the free filter, then Claude's scores (matching.py)
+# ---------------------------------------------------------------------------
+
+state = st.session_state
+plan = data.match_plan()
+rows = data.matches(plan)
+todo = plan["to_score"]
+
+with st.container(border=True, key="matching"):
+    st.subheader("Your matches", anchor=False)
+    st.caption(f"A free filter keeps listings that fit your roles, locations and class year. Claude then "
+               f"scores the best {MATCH_TOP_N} from 0 to 100 with a one-line reason. Scores are saved, so "
+               "only new listings are scored, plus everything again after you change your profile."
+               + (" In demo mode the scores are made up and nothing is sent to Claude." if data.is_demo() else ""))
+
+    with st.container(horizontal=True):
+        st.metric("Pass your filter", f"{len(plan['candidates']):,}", border=True)
+        st.metric("Scored", sum(r["score"] is not None for r in rows), border=True)
+        st.metric("To score", len(todo), border=True)
+
+    notice = state.pop("match_notice", None)
+    if notice:
+        (st.success if notice[0] == "success" else st.error)(notice[1])
+
+    if not (data.profile() or {}).get("roles"):
+        st.info("Add the roles you're looking for to your profile above, then Save. Matching starts from them.")
+    elif todo:
+        tokens_in, tokens_out, dollars = plan["estimate"]
+        cost = "free (made-up scores)" if data.is_demo() else (
+            f"{matching.cost_text(dollars)} ({tokens_in:,} input + {tokens_out:,} output tokens, estimate)")
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.markdown(f"**{len(todo)} listing{'s' if len(todo) != 1 else ''} to score** with Claude: {cost}.",
+                        width="stretch")
+            go = st.button(f"Score {len(todo)}", icon=":material/auto_awesome:", key="match_score")
+        if go:
+            try:
+                with st.spinner("Scoring with Claude…" if not data.is_demo() else "Making up scores…"):
+                    stats = data.score_matches()
+                state["match_notice"] = ("success", f"Scored {stats['scored']} listing"
+                                         f"{'s' if stats['scored'] != 1 else ''}."
+                                         + (f" {stats['failed']} failed; tap Score again to retry."
+                                            if stats["failed"] else ""))
+            except Exception as exc:          # show it; nothing is lost
+                state["match_notice"] = ("error", f"Couldn't score: {exc}")
+            st.rerun()
+
+    if rows:
+        table = pd.DataFrame([{
+            "Score": r["score"], "Company": r["company"], "Role": r["title"],
+            "Location": ", ".join(r["locations"][:2]) + (f" +{len(r['locations']) - 2}" if len(r["locations"]) > 2 else ""),
+            "Why": r["reason"] or "Not scored yet", "Link": r["url"],
+        } for r in rows[:MATCH_TOP_N]])
         st.dataframe(
-            preview, hide_index=True, height=320,
-            column_config={"Link": st.column_config.LinkColumn("Link", display_text="Open"),
-                           "Found": st.column_config.DateColumn("Found"),
-                           "Deadline": st.column_config.DateColumn("Deadline")},
-            alt="The newest open internship listings: company, role, location, level, "
-                "date found, deadline and link.")
-        st.caption("A preview. Ranking and the full finder page come next.")
+            table, hide_index=True, height=360,
+            column_config={"Score": st.column_config.ProgressColumn("Score", min_value=0, max_value=100, format="%d"),
+                           "Why": st.column_config.TextColumn("Why", width="large"),
+                           "Link": st.column_config.LinkColumn("Link", display_text="Open")},
+            alt="Your best-matching internship listings with Claude's 0 to 100 score and the reason, "
+                "highest score first.")
+        st.caption("A preview: the finder page with filters, saving and people you know comes next.")
+    elif data.profile():
+        st.info("Nothing passes your filter yet. Try more roles or locations, or turn on remote.")

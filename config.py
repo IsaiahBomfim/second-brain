@@ -126,6 +126,18 @@ LISTING_STALE_DAYS = 14       # a listing no source has shown for this long coun
 USE_ADZUNA = False
 ADZUNA_COUNTRY = "us"
 ADZUNA_MAX_CALLS = 5          # searches per morning (your roles, as internships)
+
+# --- Internship finder: matching listings to your profile ---
+# First a free filter (your roles, internship vs entry level, your locations, your class
+# year), then Claude scores the best MATCH_TOP_N of what's left from 0 to 100 with a
+# one-line reason. Scores are saved: a listing is only scored again when your profile
+# changes. The morning run scores up to MATCH_AUTO_MAX new ones by itself; anything
+# bigger (the first run, or after you edit your profile) waits for you to OK the
+# estimated cost in Settings or with `python main.py --match`.
+MATCH_MODEL = "claude-haiku-5-5"
+MATCH_TOP_N = 50
+MATCH_BATCH_SIZE = 10         # listings per Claude request
+MATCH_AUTO_MAX = 15
 # "Send thank-you to <Name>": due this many days after the chat (high priority).
 THANK_YOU_DUE_DAYS = 1
 # "Follow up with <Name>": due this many days after the chat (4 weeks).
@@ -140,7 +152,7 @@ GHOSTED_AFTER_DAYS = 30
 WAITING_DAYS = 14
 # --backfill-applications reads at most this many emails.
 BACKFILL_MAX_EMAILS = 300
-# Claude Haiku 5.5 prices (dollars per million tokens), for the backfill cost estimate.
+# Claude Haiku 5.5 prices (dollars per million tokens), for cost estimates (backfill, matching).
 PRICE_INPUT_PER_M = 0.10
 PRICE_OUTPUT_PER_M = 0.50
 

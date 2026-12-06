@@ -318,6 +318,19 @@ create table if not exists job_boards (
 );
 alter table job_boards enable row level security;
 
+-- Claude's 0-100 score and one-line reason for how well a listing fits your profile.
+-- profile_hash says which version of your profile it was scored against; when you
+-- edit your profile the old scores stop counting and listings are scored again.
+create table if not exists listing_scores (
+    listing_id   bigint primary key references listings (id) on delete cascade,
+    profile_hash text not null,
+    score        int not null,
+    reason       text,
+    model        text,
+    scored_at    timestamptz not null default now()
+);
+alter table listing_scores enable row level security;
+
 -- ============================================================================
 -- Security
 -- ============================================================================

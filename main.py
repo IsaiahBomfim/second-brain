@@ -23,10 +23,12 @@ import traceback
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import anthropic
 from dotenv import load_dotenv
 
 import commands
 import listings
+import matching
 import notify
 import topics
 import triage as triage_mod
@@ -38,7 +40,8 @@ from config import (
 )
 from db import (
     APPLICATION_MESSAGE_FIELDS, application_checked_ids, clear_old_raw_text, existing_gmail_ids, get_db,
-    link_tasks_to_applications, load_open_tasks, load_profile, mark_nudged, recent_messages, save_briefing,
+    link_tasks_to_applications, load_companies, load_listing_scores, load_listings, load_open_tasks,
+    load_profile, mark_nudged, recent_messages, save_briefing,
     save_messages, save_tasks, update_application_fields,
 )
 from network import record_message_interactions, refresh_companies
@@ -82,6 +85,8 @@ def parse_args():
     finder = parser.add_argument_group("internship finder (run one, then exit)")
     finder.add_argument("--refresh-listings", action="store_true",
                         help="read every internship source now (the morning run does this daily)")
+    finder.add_argument("--match", action="store_true",
+                        help="score the best-matching listings with Claude; shows the cost and asks first")
     return parser.parse_args()
 
 
@@ -108,13 +113,15 @@ def run_command(args, db, today):
         tag_topics(db)
     elif args.refresh_listings:
         refresh_listings(db, today)
+    elif args.match:
+        match_listings(db, today)
     else:
         return False
     return True
 
 
 COMMAND_FLAGS = ("list", "done", "people", "importance", "contacted", "backfill_people",
-                 "backfill_network", "backfill_applications", "topics", "refresh_listings")
+                 "backfill_network", "backfill_applications", "topics", "refresh_listings", "match")
 
 
 def main():
@@ -234,6 +241,13 @@ def morning_run(args, today):
         refresh_listings(db, today)
     except Exception as exc:     # noqa: BLE001 - the finder is a nice-to-have
         print(f"Listings skipped today: {type(exc).__name__}: {exc}")
+    step("Matching internships")
+    try:
+        profile = my_profile(db)
+        if profile:
+            matching.daily(db, profile, today, anthropic.Anthropic())
+    except Exception as exc:     # noqa: BLE001
+        print(f"Matching skipped today: {type(exc).__name__}: {exc}")
 
     # 3. Build the briefing from everything still open in the database.
     step("Building the briefing")
@@ -299,11 +313,38 @@ def estimate_cost(emails):
     return input_tokens, output_tokens, dollars
 
 
+def my_profile(db):
+    """Your internship-search profile (the one saved under MY_EMAIL), or None."""
+    email = (os.environ.get("MY_EMAIL") or "").strip().lower()
+    return load_profile(db, email) if email else None
+
+
 def refresh_listings(db, today):
     """Read every internship source (job boards, community lists, Adzuna if on)."""
-    email = (os.environ.get("MY_EMAIL") or "").strip().lower()
-    profile = load_profile(db, email) if email else None
-    return listings.refresh(db, today, profile)
+    return listings.refresh(db, today, my_profile(db))
+
+
+def match_listings(db, today):
+    """Score the best-matching listings with Claude, after showing the cost."""
+    profile = my_profile(db)
+    if not profile:
+        print("No profile yet for MY_EMAIL. Fill it in under Settings in the app first.")
+        return
+    scores = {s["listing_id"]: s for s in load_listing_scores(db)}
+    p = matching.plan(load_listings(db), scores, profile, today, load_companies(db))
+    todo = p["to_score"]
+    print(f"{len(p['candidates']):,} open listings pass your filter; the top {len(p['top'])} get scored.")
+    if not todo:
+        print("They're all scored already.")
+        return
+    tokens_in, tokens_out, dollars = p["estimate"]
+    print(f"{len(todo)} to score: about {tokens_in:,} input + {tokens_out:,} output tokens, "
+          f"{matching.cost_text(dollars)} (estimate).")
+    if not commands._confirm("Score them?"):
+        print("Cancelled. Nothing was sent to Claude.")
+        return
+    stats = matching.score(db, profile, today, matching.claude_scorer(anthropic.Anthropic()))
+    print(f"Scored {stats['scored']}" + (f"; {stats['failed']} failed (run again to retry)" if stats["failed"] else "") + ".")
 
 
 def tag_topics(db):

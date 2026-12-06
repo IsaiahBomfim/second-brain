@@ -534,3 +534,12 @@ def close_listings(db, ids, day, batch=200):
     ids = list(ids)
     for i in range(0, len(ids), batch):
         db.table("listings").update({"closed_at": day}).in_("id", ids[i:i + batch]).execute()
+
+
+def load_listing_scores(db):
+    return _all_rows(lambda: db.table("listing_scores").select("*").order("listing_id"))
+
+
+def save_listing_scores(db, rows, batch=200):
+    for i in range(0, len(rows), batch):
+        db.table("listing_scores").upsert(rows[i:i + batch], on_conflict="listing_id").execute()

@@ -44,6 +44,7 @@ Gmail search queries ──> gmail_source.py ──> skip already-seen (db.py)
 | `student_profile.py` | Your internship-search profile, and reading your resume with Claude |
 | `webapp/profile_form.py`, `webapp/onboarding.py` | The profile form (Settings and the first-visit set-up) |
 | `listings.py` | Internship listings: company job boards, community lists on GitHub, optional Adzuna; merging and closing |
+| `matching.py` | Which listings fit your profile: a free filter, then Claude's 0-100 scores (saved, rescored only when needed) |
 | `webapp/welcome.py`, `webapp/empty.py` | The first-login welcome screen, and what each page shows before it has data |
 
 ## Setup (in this order)
@@ -255,6 +256,7 @@ python main.py --backfill-applications --days 120   # one-time: find past applic
 python main.py --topics                   # tag people with topics now, e.g. after a LinkedIn import (asks first)
 python main.py --test-push                # send a test notification to your phone
 python main.py --refresh-listings         # read every internship source now (the morning run does this daily)
+python main.py --match                    # score your best-matching listings with Claude (shows the cost, asks first)
 ```
 
 ### Job applications
@@ -320,8 +322,33 @@ down never closes anything, but a listing no source has shown for
 contain company names, your role keywords (Adzuna) and the list addresses.
 
 **Settings** shows how many listings each source has, when they were last refreshed,
-a **Refresh now** button and a preview of the newest listings. Ranking and the finder
-page come next. In demo mode the listings are made up and nothing is fetched.
+and a **Refresh now** button. In demo mode the listings are made up and nothing is
+fetched.
+
+### Internship finder: matching
+
+Two steps, so Claude only sees listings worth its time:
+
+1. **A free filter** (no Claude). A listing stays if its title fits one of your roles
+   (e.g. "Data Analyst" also catches analytics and business intelligence roles; a role
+   you typed yourself is matched by its words), it's an internship (entry-level and new
+   grad roles only if you graduate before the summer), it's in one of your locations
+   or the same state (or remote, if you're open to it), and the post doesn't rule out
+   your class year ("rising juniors and seniors", "Class of 2028", "PhD students"...).
+   What's left gets points for fit, your industries, target companies, skills the post
+   mentions and how new it is.
+2. **Claude scores the best `MATCH_TOP_N` (50)** from 0 to 100 with a one-line reason,
+   10 per request with `MATCH_MODEL` (Haiku). It sees your profile without your name
+   and the first part of each post. Scoring 50 costs about a cent or less.
+
+Scores are saved with a fingerprint of your profile, so each listing is scored once.
+Editing your profile (roles, locations, skills, experience...) makes them stale and
+they're scored again. The morning run scores up to `MATCH_AUTO_MAX` (15) new listings
+by itself. Anything bigger, like the first run or a rescore after a profile change,
+waits for you: **Settings** shows how many are waiting with the estimated cost and a
+**Score** button, or run `python main.py --match`, which asks before sending anything.
+**Re-run `schema.sql`** to add the `listing_scores` table. In demo mode the scores are
+made up and nothing is sent to Claude.
 
 ### Keeping connections warm
 

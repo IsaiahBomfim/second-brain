@@ -28,6 +28,7 @@ import db as dbmod
 import demo
 import linkedin
 import listings as listings_mod
+import matching
 import people as people_mod
 import student_profile
 from config import TIMEZONE
@@ -440,5 +441,40 @@ def refresh_listings():
     if is_demo():
         return None
     stats = listings_mod.refresh(client(), today(), profile(), log=lambda *_: None)
+    refresh()
+    return stats
+
+
+# ---------------------------------------------------------------------------
+# Internship finder: matching (scores are saved; see matching.py)
+# ---------------------------------------------------------------------------
+
+@_cached()
+def listing_scores():
+    return {s["listing_id"]: s for s in dbmod.load_listing_scores(client())}
+
+
+def match_plan():
+    """What passes your filter, and what still needs a score (with the cost)."""
+    return matching.plan(listings(), listing_scores(), profile() or {}, today(), companies())
+
+
+def matches(plan=None):
+    """Every listing that passes your filter, scored ones first (highest score)."""
+    return matching.ranked(plan or match_plan(), listing_scores())
+
+
+def score_matches():
+    """Score what match_plan says needs it. Demo mode makes up scores (no Claude).
+    Returns the stats. Raises with a readable message."""
+    if is_demo():
+        stats = matching.score(client(), profile() or {}, today(), matching.demo_scorer, model="demo",
+                               log=lambda *_: None)
+    else:
+        client_ = claude()
+        if client_ is None:
+            raise RuntimeError("Scoring needs ANTHROPIC_API_KEY (in .env or the app's secrets).")
+        stats = matching.score(client(), profile() or {}, today(), matching.claude_scorer(client_),
+                               log=lambda *_: None)
     refresh()
     return stats

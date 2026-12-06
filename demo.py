@@ -516,6 +516,7 @@ def build(today, people=150):
     }, DEMO_EMAIL) | {"updated_at": _stamp(D(-20), 9)}]   # fixed, so a date always gives the same data
 
     t["listings"], t["job_boards"] = _listings(today, companies, ids)
+    t["listing_scores"] = _scores(today, t["listings"], student_profile.clean(t["profiles"][0]), companies)
     return t
 
 
@@ -534,7 +535,7 @@ LISTINGS = [
     ("Northwind Analytics", "Analytics Engineering Intern", "Software Engineering", ["New York, NY"],
      "Rising seniors preferred.", "internship"),
     ("Harborline Capital", "Summer Analyst, Investment Banking", "Quantitative Finance", ["New York, NY"],
-     "Rising juniors (Class of 2028).", "internship"),
+     "Rising juniors (Class of 2029).", "internship"),
     ("Harborline Capital", "Early Insights Week", "Quantitative Finance", ["New York, NY", "Boston, MA"],
      "For freshmen and sophomores exploring finance.", "internship"),
     ("Harborline Capital", "Quantitative Research Intern", "Quantitative Finance", ["New York, NY"],
@@ -630,6 +631,17 @@ DUTIES = {
                           "plans with product and operations leads.",
     "Hardware": "Run test plans on prototypes, log results and help debug failures with the hardware team.",
 }
+
+
+def _scores(today, listings, profile, companies):
+    """Made-up match scores for the listings that pass the demo student's filter, except
+    today's new ones (so there's something to score)."""
+    import matching
+    p = matching.plan(listings, {}, profile, today, companies)
+    older = [l for l in p["to_score"] if l["first_seen"] != _iso(today)]
+    found, _ = matching.demo_scorer(profile, older, today)
+    return [{"listing_id": s["id"], "profile_hash": p["hash"], "score": s["score"], "reason": s["reason"],
+             "model": "demo", "scored_at": _stamp(today - timedelta(days=1), 8)} for s in found]
 
 
 def _listings(today, companies, ids):
