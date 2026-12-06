@@ -30,7 +30,7 @@ import notify
 import topics
 import triage as triage_mod
 from applications import mark_ghosted, record_applications
-from briefing import application_line, build_briefing
+from briefing import application_line, briefing_html, build_briefing
 from config import (
     APPLICATIONS_QUERY, BACKFILL_MAX_EMAILS, EMAIL_BRIEFING, PRICE_INPUT_PER_M, PRICE_OUTPUT_PER_M,
     RAW_TEXT_KEEP_DAYS, SOURCES, TIMEZONE, TRIAGE_BATCH_SIZE,
@@ -235,7 +235,7 @@ def morning_run(args, today):
         print("\n" + "=" * 60 + f"\nSubject: {subject}\n" + "=" * 60 + "\n" + body)
     elif EMAIL_BRIEFING:
         step("Emailing the briefing")
-        send_to_self(service, subject, body)
+        send_to_self(service, subject, body, briefing_html(subject, body))
         emailed = True
         print(f"\nBriefing emailed: {subject}")
     else:

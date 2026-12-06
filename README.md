@@ -29,12 +29,15 @@ Gmail search queries ──> gmail_source.py ──> skip already-seen (db.py)
 | `linkedin.py` | Imports your LinkedIn Connections.csv (match, merge, no duplicates) |
 | `notify.py` | Phone pushes with ntfy: the morning summary and failure alerts |
 | `topics.py` | Claude tags each person with 1-3 topics so people with shared interests link up |
-| `briefing.py` | Builds the phone-friendly briefing text |
+| `briefing.py` | Builds the phone-friendly briefing (plain text, plus an HTML version for the email) |
+| `design.py` | The design system: every color, font and size (the app, the Brain graph and the email read it) |
 | `commands.py` | Terminal commands for tasks and people |
 | `main.py` | Runs everything; `--dry-run`, `--days`, and the commands below |
 | `auth_setup.py` | One-time local Google login that prints your refresh token |
 | `schema.sql` | Database tables (safe to re-run after updates) |
 | `.github/workflows/briefing.yml` | The daily schedule |
+| `.streamlit/config.toml` | Streamlit's theme (repeats design.py's main colors) |
+| `webapp/theme.py`, `webapp/styles.css` | The custom CSS every page loads (cards, buttons, phone tweaks) |
 
 ## Setup (in this order)
 
@@ -264,3 +267,27 @@ Everything lives in `config.py`: add a Gmail source (any Gmail search query), ch
 `TARGET_COMPANIES` or `TARGET_FIELDS`, or switch the model. Set `EMAIL_BRIEFING = False`
 to stop the morning email (the briefing is still on the app's Today page, and the
 phone push still comes).
+
+### Colors, fonts and the look
+
+The look is dark and quiet: near-black surfaces, 1px borders instead of shadows, one
+emerald accent for the main button on each screen, and Inter for all text. It lives in
+three places:
+
+| To change | Edit | Values |
+|---|---|---|
+| A color anywhere (app, Brain graph, email) | `design.py` | `BG`, `SURFACE`, `BORDER`, `TEXT`, `TEXT_SECONDARY`, `ACCENT`, `DANGER`, ... |
+| Warmth colors (hot to frozen) | `design.py` | `WARMTH` |
+| Brain graph colors and glow | `design.py` | `GRAPH_TYPE`, `GRAPH_MUTED`, `CONNECTION`, `GRAPH_GLOW` (0 to 1) |
+| Font sizes, spacing, corners | `design.py` | `TYPE`, `SPACE`, `RADIUS` |
+| Streamlit's own widgets | `.streamlit/config.toml` | the `[theme]` values (each comment names its design.py value) |
+
+`config.toml` can't read Python, so it repeats the main colors: if you change `BG`,
+`SURFACE`, `TEXT`, `BORDER`, `ACCENT`, a status color or a warmth color in `design.py`,
+change the matching line in `config.toml` too (`design.py` marks these "also in
+config.toml"). Restart `streamlit run app.py` after editing either file.
+
+Keep text readable: every text color should be at least 4.5:1 against the background
+(check a pair at https://webaim.org/resources/contrastchecker/). Text on the accent
+button is near-black (`ON_ACCENT`) because white on emerald is hard to read. Colors
+never carry meaning alone: warmth, overdue and status always come with a word or icon.

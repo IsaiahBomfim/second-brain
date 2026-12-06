@@ -51,7 +51,7 @@ def warmth_score(person, interactions, as_of):
 
 
 def warmth_band(score):
-    """Score -> (band name, hex color), e.g. 82 -> ('hot', '#ff6b35')."""
+    """Score -> (band name, hex color), e.g. 82 -> ('hot', '#ff7a45')."""
     for name, minimum, color in WARMTH_BANDS:
         if score >= minimum:
             return name, color

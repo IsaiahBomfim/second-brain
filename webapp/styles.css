@@ -1,0 +1,160 @@
+/* The design system's custom CSS, loaded on every page by webapp/theme.py.
+
+   Every color, font and size here is a --sb-* variable made from design.py, so to
+   change a color, change design.py (and .streamlit/config.toml for Streamlit's own
+   widgets), not this file.
+
+   Streamlit's theme (config.toml) already does most of the work. This file only adds
+   what the theme can't: card corners and surfaces, near-black text on the emerald
+   button, heading letter-spacing, floating shadows, and phone tweaks. It targets
+   Streamlit's data-testid attributes, which are stable but not guaranteed: if a
+   Streamlit upgrade changes one, that piece just falls back to the default look. */
+
+/* ---- Base ------------------------------------------------------------------ */
+.stApp {
+  background: var(--sb-bg);
+  font-family: var(--sb-font);
+  -webkit-font-smoothing: antialiased;
+}
+.stApp p, .stApp li { line-height: 1.5; }
+
+/* Headings: weight 500 (set in config.toml), slightly tight tracking. */
+.stApp h1 { letter-spacing: -0.42px; line-height: 1.2; }
+.stApp h2 { letter-spacing: -0.2px; line-height: 1.2; }
+.stApp h3 { line-height: 1.4; }
+
+/* Captions are secondary text, never fainter: Streamlit draws them at 60% opacity,
+   which would drop them below 4.5:1 contrast. Full opacity in the secondary gray. */
+[data-testid="stCaptionContainer"] { opacity: 1; }
+[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {
+  color: var(--sb-text-secondary);
+  font-size: var(--sb-size-caption);
+  line-height: 1.45;
+}
+
+/* ---- Cards ------------------------------------------------------------------ */
+/* st.container(border=True): a 12px card on the raised surface, with a 1px hairline. */
+[data-testid="stVerticalBlock"][data-test-scroll-behavior] {
+  border-radius: var(--sb-radius-card);
+}
+[data-testid="stVerticalBlock"][data-test-scroll-behavior][height="auto"] {
+  background: var(--sb-surface);
+  border-color: var(--sb-border);
+}
+/* Cards inside cards stay flat, so nesting doesn't stack surfaces. */
+[data-testid="stVerticalBlock"][data-test-scroll-behavior] [data-testid="stVerticalBlock"][data-test-scroll-behavior][height="auto"] {
+  background: transparent;
+}
+
+/* Metric tiles and expanders: same card shape. */
+[data-testid="stMetric"] {
+  border-radius: var(--sb-radius-card);
+  background: var(--sb-surface);
+  border-color: var(--sb-border) !important;
+}
+[data-testid="stMetricLabel"] p { color: var(--sb-text-secondary); font-size: var(--sb-size-caption); }
+[data-testid="stExpander"] details {
+  border-radius: var(--sb-radius-card);
+  border-color: var(--sb-border);
+  background: var(--sb-surface);
+}
+[data-testid="stExpander"] summary { font-weight: 500; }
+
+/* ---- Buttons ----------------------------------------------------------------- */
+/* Primary (the emerald one): near-black text, as white on emerald is unreadable. */
+[data-testid="stBaseButton-primary"],
+[data-testid="stBaseButton-primaryFormSubmit"] {
+  color: var(--sb-on-accent) !important;
+  font-weight: 500;
+  border: 1px solid var(--sb-accent);
+}
+[data-testid="stBaseButton-primary"] p,
+[data-testid="stBaseButton-primaryFormSubmit"] p,
+[data-testid="stBaseButton-primary"] span,
+[data-testid="stBaseButton-primaryFormSubmit"] span { color: var(--sb-on-accent) !important; }
+[data-testid="stBaseButton-primary"]:hover,
+[data-testid="stBaseButton-primaryFormSubmit"]:hover {
+  background: var(--sb-accent-hover) !important;
+  border-color: var(--sb-accent-hover) !important;
+}
+[data-testid="stBaseButton-primary"]:active,
+[data-testid="stBaseButton-primaryFormSubmit"]:active {
+  background: var(--sb-accent-pressed) !important;
+  border-color: var(--sb-accent-pressed) !important;
+}
+
+/* Secondary (outline): stronger hairline so the button edge is visible. */
+[data-testid="stBaseButton-secondary"],
+[data-testid="stBaseButton-secondaryFormSubmit"],
+[data-testid="stPopoverButton"] {
+  background: var(--sb-surface);
+  border-color: var(--sb-border-strong);
+  font-weight: 500;
+}
+[data-testid="stBaseButton-secondary"]:hover,
+[data-testid="stBaseButton-secondaryFormSubmit"]:hover,
+[data-testid="stPopoverButton"]:hover {
+  background: var(--sb-surface-raised);
+  border-color: var(--sb-accent);
+}
+
+/* Keyboard focus: always a visible emerald ring. */
+.stApp button:focus-visible, .stApp a:focus-visible, .stApp input:focus-visible,
+.stApp textarea:focus-visible, .stApp summary:focus-visible {
+  outline: 2px solid var(--sb-accent);
+  outline-offset: 2px;
+}
+
+/* ---- Inputs ------------------------------------------------------------------ */
+.stApp input, .stApp textarea { font-family: var(--sb-font); }
+.stApp input::placeholder, .stApp textarea::placeholder { color: var(--sb-text-muted); opacity: 1; }
+
+/* ---- Floating things: popovers, menus, dialogs, toasts --------------------------- */
+[data-testid="stPopoverBody"], [data-baseweb="popover"] > div {
+  background: var(--sb-surface-raised);
+  border: 1px solid var(--sb-border-strong);
+  border-radius: var(--sb-radius-card);
+  box-shadow: var(--sb-shadow-float);
+}
+div[role="dialog"] {
+  background: var(--sb-surface);
+  border: 1px solid var(--sb-border-strong);
+  border-radius: var(--sb-radius-dialog);
+  box-shadow: var(--sb-shadow-float);
+}
+[data-testid="stToast"] {
+  background: var(--sb-surface-raised);
+  border: 1px solid var(--sb-border-strong);
+  border-radius: var(--sb-radius-card);
+}
+
+/* Alerts (info, warning, error, success): card corners. */
+[data-testid="stAlertContainer"] { border-radius: var(--sb-radius-card); }
+
+/* ---- Code (reply openers) ------------------------------------------------------- */
+.stApp code, .stApp pre { font-family: var(--sb-mono); }
+[data-testid="stCode"] pre {
+  background: var(--sb-bg);
+  border: 1px solid var(--sb-border);
+  border-radius: var(--sb-radius-button);
+}
+
+/* ---- Top navigation ------------------------------------------------------------- */
+[data-testid="stHeader"] {
+  background: var(--sb-bg);
+  border-bottom: 1px solid var(--sb-border);
+}
+[data-testid="stTopNavLink"] { border-radius: var(--sb-radius-button); }
+[data-testid="stTopNavLink"] span { font-weight: 500; }
+
+/* ---- Phones ------------------------------------------------------------------- */
+@media (max-width: 640px) {
+  .stApp h1 { font-size: 24px; letter-spacing: -0.3px; }
+  .stApp h2 { font-size: 20px; }
+  /* Comfortable tap targets (at least 40px tall). */
+  .stApp button { min-height: 40px; }
+  /* Calendar month grid: seven narrow columns, so day buttons drop their side
+     padding and "29" never splits across two lines. */
+  [class*="st-key-day_"] button { padding-left: 0; padding-right: 0; }
+  [class*="st-key-day_"] button p { font-size: var(--sb-size-button); word-break: keep-all; }
+}

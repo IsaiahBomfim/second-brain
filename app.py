@@ -6,8 +6,11 @@ This file is the front door: it sets up the page, makes sure the visitor is YOU
 
 import streamlit as st
 
+from webapp import theme
+
 # No global page_title: each page's title (below) names the browser tab.
 st.set_page_config(page_icon="🧠")
+theme.apply()   # the design system's CSS (design.py + webapp/styles.css), on every page
 
 # Pages that need the full window width; the rest use the narrower centered layout.
 WIDE_PAGES = {"applications", "brain"}

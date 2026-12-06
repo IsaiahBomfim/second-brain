@@ -118,11 +118,13 @@ def fetch_source(service, source):
     return emails
 
 
-def send_to_self(service, subject, body):
+def send_to_self(service, subject, body, html_body=None):
     """Email the briefing to MY_EMAIL, and ONLY to MY_EMAIL.
 
     The recipient is never a parameter: it always comes from the MY_EMAIL secret,
     and we refuse to send unless it matches the Gmail account we're logged in as.
+    body is plain text; html_body (optional) is the styled version. Mail apps show
+    the HTML and fall back to the plain text if they can't.
     """
     my_email = (os.environ.get("MY_EMAIL") or "").strip()
     if not my_email:
@@ -136,6 +138,8 @@ def send_to_self(service, subject, body):
     msg["From"] = my_email
     msg["Subject"] = subject
     msg.set_content(body)
+    if html_body:
+        msg.add_alternative(html_body, subtype="html")
     raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
     service.users().messages().send(userId="me", body={"raw": raw}).execute()
 

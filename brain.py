@@ -22,18 +22,17 @@ from datetime import date, timedelta
 from itertools import combinations
 
 import config
+import design
 from applications import ACTIVE
 from warmth import score_people
 
 KINDS = {"person": "People", "company": "Companies", "topic": "Topics", "school": "Schools",
          "application": "Applications", "event": "Events", "note": "Notes"}
 
-# "Type" color mode: one color per kind (Obsidian-like).
-TYPE_COLORS = {"me": "#ffffff", "person": "#e9c46a", "company": "#6abf69", "topic": "#a882ff",
-               "school": "#56b6c2", "application": "#e78a6f", "event": "#7aa2f7", "note": "#8b8b8b"}
-# "Warmth" color mode: people by warmth; everything else muted so people stand out.
-MUTED_COLORS = {"me": "#ffffff", "company": "#5c6370", "topic": "#6c6385", "school": "#56707a",
-                "application": "#7a6a60", "event": "#5a6a85", "note": "#4a4d55"}
+# Colors come from design.py: "Type" mode = one color per kind (Obsidian-like);
+# "Warmth" mode = people by warmth, everything else muted so people stand out.
+TYPE_COLORS = design.GRAPH_TYPE
+MUTED_COLORS = design.GRAPH_MUTED
 COLOR_MODES = {"warmth": "Warmth", "type": "Type"}
 
 CHAT_TYPES = {"coffee_chat", "call", "event"}

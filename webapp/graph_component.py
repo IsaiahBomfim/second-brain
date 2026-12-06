@@ -15,6 +15,8 @@ Only ids and short labels go to the browser, never email text.
 
 import streamlit as st
 
+import design
+
 THREE = "https://cdn.jsdelivr.net/npm/three@0.187.0"
 LIBS = {
     "graph": "https://cdn.jsdelivr.net/npm/3d-force-graph@1.80.3/+esm",   # built on three 0.187.0
@@ -37,8 +39,9 @@ CSS = """
 :host { display: block; }
 /* Fixed size, and nothing inside can change the page's layout or scroll it:
    "contain: strict" walls it off, "overflow: clip" can't be scrolled at all. */
-.brain-wrap { position: relative; width: 100%; height: 560px; border-radius: 0.5rem;
-              overflow: clip; contain: strict; overscroll-behavior: contain; background: #0d0d12; }
+.brain-wrap { position: relative; width: 100%; height: 560px; border-radius: __RADIUS_CARD__;
+              border: 1px solid __BORDER__; box-sizing: border-box;
+              overflow: clip; contain: strict; overscroll-behavior: contain; background: __BG__; }
 .brain-root { position: absolute; inset: 0; }
 /* The library's own tooltip and messages: its styles can't reach inside this component,
    so they'd show up as plain text under the graph. We draw our own hover label. */
@@ -46,22 +49,22 @@ CSS = """
   display: none !important; }
 .brain-hover { position: absolute; left: 0; top: 0; display: none; pointer-events: none; z-index: 2;
                max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-               padding: 3px 7px; border-radius: 4px; background: rgba(13, 13, 18, 0.88);
-               border: 1px solid rgba(255, 255, 255, 0.12); color: #f0f0f2;
-               font: 600 12px -apple-system, "Segoe UI", sans-serif; }
+               padding: 4px 8px; border-radius: __RADIUS_SM__; background: __SURFACE_RAISED__;
+               border: 1px solid __BORDER_STRONG__; color: __TEXT__;
+               font: 500 12px/1.45 __FONT__; }
 .brain-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .brain-labels span { position: absolute; transform: translate(-50%, 6px); white-space: nowrap;
-                     font: 11px -apple-system, "Segoe UI", sans-serif; color: rgba(225, 225, 230, 0.85);
-                     text-shadow: 0 0 3px #0d0d12, 0 0 3px #0d0d12; }
-.brain-labels span.strong { color: #ffffff; font-weight: 600; }
-.brain-msg { position: absolute; top: 0.75rem; left: 0.9rem; font: 13px sans-serif;
-             color: #8c8c8c; pointer-events: none; }
+                     font: 12px/1.45 __FONT__; color: __TEXT_SECONDARY__;
+                     text-shadow: 0 0 3px __BG__, 0 0 3px __BG__; }
+.brain-labels span.strong { color: __TEXT__; font-weight: 500; }
+.brain-msg { position: absolute; top: 0.75rem; left: 0.9rem; font: 13px/1.45 __FONT__;
+             color: __TEXT_MUTED__; pointer-events: none; }
 """
 
 JS = """
 const LIBS = __LIBS__
-const BG = "#0d0d12"
-const LINK = "#6b707a"
+const BG = "__BG__"
+const LINK = "__CONNECTION__"
 const LABEL_DIST = { 3: 110, 2: 140 }   // show labels for nodes this close to the camera
 const MAX_LABELS = 24
 const instances = new WeakMap()
@@ -81,7 +84,7 @@ function focusSet(inst) {
 }
 
 function nodeColor(inst, n) {
-  const base = n.color || "#888888"
+  const base = n.color || "__TEXT_MUTED__"
   if (inst.faded.has(n.id)) return mix(base, BG, 0.86)
   if (inst.lit && !inst.lit.has(n.id) && !inst.marked.has(n.id)) return mix(base, BG, 0.8)
   return base
@@ -90,7 +93,7 @@ function nodeColor(inst, n) {
 function linkColor(inst, l) {
   const s = l.source.id ?? l.source, t = l.target.id ?? l.target
   if (inst.faded.has(s) || inst.faded.has(t)) return mix(LINK, BG, 0.85)
-  if (inst.lit) return inst.lit.has(s) && inst.lit.has(t) ? "#e6e6e6" : mix(LINK, BG, 0.85)
+  if (inst.lit) return inst.lit.has(s) && inst.lit.has(t) ? "__LINK_HIGHLIGHT__" : mix(LINK, BG, 0.85)
   return LINK
 }
 
@@ -262,7 +265,7 @@ function setStructure(inst, d) {
 }
 
 function setStyle(inst, d) {
-  inst.nodes.forEach((n, k) => { n.color = d.colors[k] || "#888888" })
+  inst.nodes.forEach((n, k) => { n.color = d.colors[k] || "__TEXT_MUTED__" })
   // Size = the dot's radius (1 = normal); the library sizes by volume, so cube it.
   const sizes = d.sizes || [], key = sizes.join(",")
   if (key !== inst.sizeKey) {
@@ -336,7 +339,7 @@ function setup(inst, mods) {
   if (mods.bloom && mods.output && !touch) {
     // strength, radius, threshold: only bright colors (hot/warm people) pass the threshold
     g.scene().background = new THREE.Color(BG)   // the glow pass ignores the clear color
-    const bloom = new mods.bloom.UnrealBloomPass(new THREE.Vector2(256, 256), 0.5, 0.3, 0.55)
+    const bloom = new mods.bloom.UnrealBloomPass(new THREE.Vector2(256, 256), __GLOW__, 0.3, 0.55)
     g.postProcessingComposer().addPass(bloom)
     g.postProcessingComposer().addPass(new mods.output.OutputPass())
   }
@@ -434,9 +437,26 @@ export default function (component) {
 }
 """
 
+# Colors, fonts and glow come from design.py (filled into the CSS and JS below).
+TOKENS = {
+    "__BG__": design.GRAPH_BG, "__BORDER__": design.BORDER, "__BORDER_STRONG__": design.BORDER_STRONG,
+    "__SURFACE_RAISED__": design.SURFACE_RAISED, "__TEXT__": design.TEXT,
+    "__TEXT_SECONDARY__": design.TEXT_SECONDARY, "__TEXT_MUTED__": design.TEXT_MUTED,
+    "__CONNECTION__": design.CONNECTION, "__LINK_HIGHLIGHT__": design.GRAPH_LINK_HIGHLIGHT,
+    "__GLOW__": str(design.GRAPH_GLOW), "__FONT__": design.FONT_STACK,
+    "__RADIUS_CARD__": f"{design.RADIUS['card']}px", "__RADIUS_SM__": f"{design.RADIUS['sm']}px",
+}
+
+
+def _fill(text):
+    for key, value in TOKENS.items():
+        text = text.replace(key, value)
+    return text
+
+
 _GRAPH = st.components.v2.component(
-    "second_brain_graph_3d", html=HTML, css=CSS,
-    js=JS.replace("__LIBS__", "{" + ", ".join(f'{k}: "{v}"' for k, v in LIBS.items()) + "}"),
+    "second_brain_graph_3d", html=HTML, css=_fill(CSS),
+    js=_fill(JS.replace("__LIBS__", "{" + ", ".join(f'{k}: "{v}"' for k, v in LIBS.items()) + "}")),
 )
 
 

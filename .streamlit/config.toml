@@ -1,11 +1,69 @@
 # Streamlit settings for the second brain app (safe to commit; no secrets here).
+#
+# The theme below is Streamlit's half of the design system. The other half (custom
+# CSS, the Brain graph, the email) reads design.py. Colors here repeat design.py's,
+# so if you change one, change it in both places (the README explains how).
 
 [theme]
 base = "dark"
-primaryColor = "#ff6b35"            # the "hot" warmth color
-backgroundColor = "#0e1117"
-secondaryBackgroundColor = "#1a1d24"
-textColor = "#e6e6e6"
+
+# Surfaces and text (design.py: BG, SURFACE, TEXT, BORDER)
+backgroundColor = "#121212"
+secondaryBackgroundColor = "#1c1c1c"
+textColor = "#ededed"
+borderColor = "#2e2e2e"
+showWidgetBorder = true
+
+# The one accent (design.py: ACCENT). Buttons get near-black text via webapp/styles.css.
+primaryColor = "#3ecf8e"
+linkColor = "#3ecf8e"
+linkUnderline = true
+codeBackgroundColor = "#1c1c1c"
+codeTextColor = "#ededed"
+
+# Named colors used by :orange[...] text, badges and alerts. These double as the
+# warmth colors: hot = orange, warm = yellow, cooling = green, cold = blue, frozen = gray.
+redColor = "#f2555a"
+orangeColor = "#ff7a45"
+yellowColor = "#f5c451"
+greenColor = "#3ecf8e"
+blueColor = "#5ea8ff"
+violetColor = "#a78bfa"
+grayColor = "#9096a0"
+# Colored text uses exactly these colors (Streamlit would otherwise lighten them),
+# so a "● cold" dot matches the cold color in the Brain graph.
+redTextColor = "#f2555a"
+orangeTextColor = "#ff7a45"
+yellowTextColor = "#f5c451"
+greenTextColor = "#3ecf8e"
+blueTextColor = "#5ea8ff"
+violetTextColor = "#a78bfa"
+grayTextColor = "#9096a0"
+# Badge backgrounds: dark tints of the colors above, so badge text stays at 4.5:1 or better.
+redBackgroundColor = "#2e2021"
+orangeBackgroundColor = "#372721"
+yellowBackgroundColor = "#363022"
+greenBackgroundColor = "#20312a"
+blueBackgroundColor = "#242d37"
+violetBackgroundColor = "#2d2937"
+grayBackgroundColor = "#2a2b2c"
+
+# Charts: accent first, then the warmth and status colors.
+chartCategoricalColors = ["#3ecf8e", "#5ea8ff", "#a78bfa", "#ff7a45", "#f5c451", "#5ec8d8", "#9096a0"]
+
+# Type: Inter for everything, system monospace for code (design.py: TYPE).
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap"
+headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500&display=swap"
+codeFont = "monospace"
+baseFontSize = 16
+headingFontSizes = ["28px", "22px", "18px", "16px", "14px", "13px"]
+headingFontWeights = [500, 500, 500, 500, 500, 500]
+metricValueFontSize = "1.75rem"
+metricValueFontWeight = 500
+
+# Shape (design.py: RADIUS). Buttons and inputs 6px; cards get 12px in styles.css.
+baseRadius = "6px"
+buttonRadius = "6px"
 
 [client]
 toolbarMode = "minimal"             # hide developer menu items

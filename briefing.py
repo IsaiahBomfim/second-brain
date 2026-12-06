@@ -4,9 +4,12 @@ Order: due today -> this week (grouped by source) -> people to reconnect with
 (stage 6) -> connection requests -> FYI -> one line about low-priority stuff.
 """
 
+import html
+import re
 from collections import Counter
 from datetime import date, datetime, timedelta
 
+import design
 from db import tidy_notes
 
 SOURCE_LABELS = {"linkedin": "LinkedIn", "school": "School", "chat": "Chats"}
@@ -173,3 +176,115 @@ def build_briefing(tasks, recent, today, failed=0, reconnect=(), applications=()
         if len(moved) > 1:
             subject += f" (+{len(moved) - 1})"
     return subject, "\n".join(out).rstrip() + "\n"
+
+
+# ---------------------------------------------------------------------------
+# The HTML version of the email
+# ---------------------------------------------------------------------------
+# Built from the plain-text body above (which stays in the email as the fallback),
+# so the two can never say different things. Colors and fonts come from design.py;
+# every style is inline because email apps ignore <style> blocks and web fonts
+# (Inter shows where the mail app has it; otherwise the system font).
+
+_SECTION = re.compile(r"^([A-Z][A-Z /]+?)(?: \((\d+)\))?(?::\s*(.*))?$")   # "THIS WEEK (3)"
+_OVERDUE = re.compile(r"(OVERDUE \d+d)")
+
+
+def _css(**rules):
+    return "; ".join(f"{k.replace('_', '-')}: {v}" for k, v in rules.items())
+
+
+_FONT = design.FONT_STACK.replace('"', "'")
+_S, _T = design.SPACE, design.TYPE
+_TEXT = _css(color=design.TEXT, font_size=f"{_T['body']}px", line_height="1.5", margin="0")
+_SMALL = _css(color=design.TEXT_SECONDARY, font_size=f"{_T['caption'] + 1}px", line_height="1.45",
+              margin="2px 0 0")
+_SECTION_TITLE = _css(color=design.TEXT_SECONDARY, font_size=f"{_T['caption']}px", font_weight="500",
+                      letter_spacing="0.6px", text_transform="uppercase", margin=f"0 0 {_S['xs']}px")
+_GROUP = _css(color=design.ACCENT, font_size=f"{_T['caption']}px", font_weight="500",
+              margin=f"{_S['md']}px 0 0")
+_ITEM = _css(padding=f"{_S['sm']}px 0", border_top=f"1px solid {design.BORDER}")
+_OVERDUE_STYLE = _css(color=design.DANGER, font_weight="600")
+_CARD = _css(background_color=design.SURFACE, border=f"1px solid {design.BORDER}",
+             border_radius=f"{design.RADIUS['card']}px", padding=f"{_S['lg']}px")
+_BRAND = _css(color=design.TEXT_SECONDARY, font_size=f"{_T['caption']}px", margin="0")
+_GREETING = _css(color=design.TEXT, font_size=f"{_T['h2'] + 2}px", font_weight="500",
+                 letter_spacing="-0.3px", line_height="1.25", margin=f"{_S['xs']}px 0 0")
+_GAP = f'<tr><td style="height: {_S["md"]}px; line-height: {_S["md"]}px">&nbsp;</td></tr>'
+
+
+def _item_html(head, subs):
+    """One '• ...' task: the line itself, then its indented lines in secondary text.
+    'OVERDUE 2d' is bold red, and still says OVERDUE (never color alone)."""
+    head = _OVERDUE.sub(rf'<strong style="{_OVERDUE_STYLE}">\1</strong>', html.escape(head))
+    lines = [f'<p style="{_TEXT}">{head}</p>'] + [f'<p style="{_SMALL}">{html.escape(s)}</p>' for s in subs]
+    return f'<div style="{_ITEM}">{"".join(lines)}</div>'
+
+
+def _section_html(name, count, inline, lines):
+    """A card: small uppercase title (+ count), then its items."""
+    title = html.escape(name if name == "FYI" else name.title())
+    count = f' <span style="color: {design.TEXT_MUTED}; font-weight: 400">{count}</span>' if count else ""
+    parts = [f'<p style="{_SECTION_TITLE}">{title}{count}</p>']
+    if inline:                                     # "CONNECTION REQUESTS (2): Ana, Ben"
+        parts.append(f'<p style="{_TEXT}">{html.escape(inline)}</p>')
+    item = None
+    for line in lines:
+        if line.startswith("  ") and item:         # Prep / Start with / Try lines
+            item[1].append(line.strip())
+            continue
+        if item:
+            parts.append(_item_html(*item))
+            item = None
+        if line.startswith("• "):
+            item = (line[2:], [])
+        elif line.endswith(":"):                   # a source group in THIS WEEK, e.g. "LinkedIn:"
+            parts.append(f'<p style="{_GROUP}">{html.escape(line[:-1])}</p>')
+        else:                                      # "Nothing due today."
+            parts.append(f'<p style="{_TEXT}">{html.escape(line)}</p>')
+    if item:
+        parts.append(_item_html(*item))
+    return f'<tr><td bgcolor="{design.SURFACE}" style="{_CARD}">{"".join(parts)}</td></tr>{_GAP}'
+
+
+def briefing_html(subject, body):
+    """The briefing as a simple dark HTML email, in the app's colors and fonts."""
+    blocks = [b.splitlines() for b in body.strip().split("\n\n")]
+    greeting = blocks[0][0] if blocks and blocks[0] else ""
+    rows = []
+    for k, block in enumerate(blocks):
+        lines = block[1:] if k == 0 else block       # block 0 starts with the greeting
+        if not lines:
+            continue
+        match = _SECTION.match(lines[0])
+        if match:
+            rows.append(_section_html(match[1], match[2], match[3], lines[1:]))
+        else:                                        # "Later: ...", "Skipped ...", notes
+            text = "".join(f'<p style="{_SMALL}">{html.escape(line)}</p>' for line in lines)
+            rows.append(f'<tr><td style="padding: 0 {_S["xs"]}px {_S["md"]}px">{text}</td></tr>')
+
+    page = _css(margin="0", padding="0", background_color=design.BG, font_family=_FONT)
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="supported-color-schemes" content="dark">
+<title>{html.escape(subject)}</title>
+</head>
+<body style="{page}">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="{design.BG}" style="background-color: {design.BG}">
+<tr><td align="center" style="padding: {_S['xl']}px {_S['md']}px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width: 560px; font-family: {_FONT}">
+<tr><td style="padding: 0 {_S['xs']}px {_S['lg']}px">
+<p style="{_BRAND}">🧠 Second Brain</p>
+<h1 style="{_GREETING}">{html.escape(greeting)}</h1>
+</td></tr>
+{"".join(rows)}
+</table>
+</td></tr>
+</table>
+</body>
+</html>
+"""

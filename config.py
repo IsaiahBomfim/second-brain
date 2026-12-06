@@ -1,4 +1,6 @@
-"""Settings you might want to change, kept in one place."""
+"""Settings you might want to change, kept in one place. (Colors and fonts: design.py.)"""
+
+import design as _design
 
 # Gmail permissions the app asks for. readonly = read mail, send = send the briefing.
 # If you change these, re-run auth_setup.py to get a new refresh token.
@@ -71,12 +73,13 @@ WARMTH_WEIGHTS = {"recency": 0.55, "frequency": 0.20, "importance": 0.10, "two_w
 WARMTH_HALF_LIFE_DAYS = 20
 WARMTH_WINDOW_DAYS = 90
 # Bands, checked from the top: a score >= the number gets that band.
+# Colors come from design.py (WARMTH), so the whole app stays on one palette.
 WARMTH_BANDS = [
-    ("hot", 75, "#ff6b35"),      # orange/red, glows in the graph
-    ("warm", 55, "#ffc53d"),     # yellow
-    ("cooling", 35, "#52c41a"),  # green
-    ("cold", 15, "#4096ff"),     # blue
-    ("frozen", 0, "#8c8c8c"),    # gray
+    ("hot", 75, _design.WARMTH["hot"]),          # orange, glows in the graph
+    ("warm", 55, _design.WARMTH["warm"]),        # yellow
+    ("cooling", 35, _design.WARMTH["cooling"]),  # green
+    ("cold", 15, _design.WARMTH["cold"]),        # blue
+    ("frozen", 0, _design.WARMTH["frozen"]),     # gray
 ]
 
 # Industries Claude picks from when a new company appears.
