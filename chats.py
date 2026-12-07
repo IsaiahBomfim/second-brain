@@ -172,7 +172,7 @@ def save_chat(db, client, person, company, kind, day, notes, today, thank_you=Tr
     warning = None
     try:
         if client is None:
-            raise RuntimeError("no ANTHROPIC_API_KEY in .streamlit/secrets.toml or .env")
+            raise RuntimeError("no ANTHROPIC_API_KEY in the app's secrets")
         drafts = draft_follow_ups(client, person, company, kind, day, notes)
         used_claude = True
     except (anthropic.APIError, RuntimeError, json.JSONDecodeError, StopIteration) as exc:

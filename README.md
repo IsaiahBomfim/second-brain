@@ -158,8 +158,8 @@ high priority too. Tapping it opens the app.
    Topic names can only use letters, numbers, `-` and `_`.
 2. Put it in `.env` as `NTFY_TOPIC=...`, and as the `NTFY_TOPIC` GitHub secret.
 3. Test it: `python main.py --test-push`.
-4. After deploying the app (part h), add its address as `APP_URL` in `.env` and as a
-   GitHub secret.
+4. After deploying the app ([Deploying the web app](#deploying-the-web-app)), add its
+   address as `APP_URL` in `.env` and as a GitHub secret.
 
 Dry runs print the push in the log instead of sending it.
 
@@ -184,7 +184,7 @@ from your notes), a 4-week follow-up, and a task for anything you promised; and
 **Brain**, your whole network as a 3D graph you can spin around, Obsidian-style
 (people colored by warmth, plus companies, schools, topics, applications, events and
 notes), with a 2D view, search, filters, a time-travel slider, and a **Who should I reach
-out to?** button. Only your Google account can log in.
+out to?** button. Only your Google account (and testers you add, who see a demo) can log in.
 
 **LinkedIn connections.** On the People page, **Import LinkedIn** takes the
 `Connections.csv` from LinkedIn's data export (the dialog has the steps). It matches
@@ -215,9 +215,10 @@ short labels are sent to the graph, never email text.
    cp .streamlit/secrets.toml.example .streamlit/secrets.toml
    python -c "import secrets; print(secrets.token_hex(32))"
    ```
-   Fill in `OWNER_EMAIL`, `VIEWER_EMAILS`, `SUPABASE_URL`, `SUPABASE_KEY`, and the `[auth]` section.
-   (`ANTHROPIC_API_KEY`, used by Log a chat, is read from `.env` when running locally.)
-   Use the printed random string as `cookie_secret`. `secrets.toml` is gitignored.
+   Fill in `OWNER_EMAIL`, `VIEWER_EMAILS`, `SUPABASE_URL`, `SUPABASE_KEY`,
+   `ANTHROPIC_API_KEY` (the same values as in `.env`; the app never reads `.env`), and the
+   `[auth]` section. Use the printed random string as `cookie_secret`. `secrets.toml` is
+   gitignored.
 3. **Run it:**
    ```bash
    streamlit run app.py
@@ -315,6 +316,44 @@ get started (for example, People offers **Import LinkedIn**).
 
 The app caches data for 1 minute (🔄 refreshes). Done and Snooze save to Supabase
 immediately and behave exactly like `--done` in the terminal.
+
+## Deploying the web app
+
+The app runs on [Streamlit Community Cloud](https://share.streamlit.io) (free) straight
+from your private GitHub repo. Everything it needs is in `requirements.txt` and its
+Secrets; it never reads `.env`, `credentials.json` or `token.json`, and dates use
+`TIMEZONE` from `config.py` (Cloud servers run on UTC).
+
+1. **Push to GitHub.** Commit and push `main`. Secrets stay out of git
+   (`.gitignore` covers `.env`, `credentials.json`, `token.json` and
+   `.streamlit/secrets.toml`).
+2. **Connect GitHub.** Sign in at share.streamlit.io with GitHub. For a private repo,
+   also click your username (top left), then **Settings**, **Linked accounts**, and under
+   Source control **Connect here**, then **Authorize streamlit**.
+3. **Create the app.** **Create app**, then **Yup, I have an app**. Repository: this repo;
+   branch: `main`; main file path: `app.py`. Under **App URL**, pick a subdomain you'll
+   keep (e.g. `brewed-yourname`), because Google login needs the exact address.
+4. **Advanced settings.** Python version: 3.14 if it's listed (what this was built
+   with), otherwise 3.13. Secrets: paste your local `.streamlit/secrets.toml` with
+   **two changes**: `redirect_uri = "https://<subdomain>.streamlit.app/oauth2callback"`,
+   and `VIEWER_EMAILS` set to your testers. Keep `ANTHROPIC_API_KEY` and the other
+   top-level keys above `[auth]`. Then **Save** and **Deploy**.
+5. **Add the address to Google.** Google Cloud Console, **APIs & Services**,
+   **Credentials**, your **Web application** client (not the Desktop one), **Authorized
+   redirect URIs**: add `https://<subdomain>.streamlit.app/oauth2callback` (keep the
+   localhost one for running locally). Save; it can take a few minutes to apply.
+6. **Let testers in.** Apps from a private repo start private on Streamlit, so testers
+   would need a Streamlit invite *and* to be in `VIEWER_EMAILS`. Easier: **Share**, then
+   **Make this app public**. Your repo stays private, and Brewed's own Google login still
+   turns away anyone who isn't `OWNER_EMAIL` or in `VIEWER_EMAILS`.
+7. **Tell the morning push.** Add `APP_URL` = `https://<subdomain>.streamlit.app` as a
+   GitHub Actions secret (repo **Settings**, **Secrets and variables**, **Actions**) and in
+   `.env`. Tapping the phone push then opens the app.
+
+To change testers or keys later: your app's **Settings**, then **Secrets**, edit, Save
+(the app restarts). Pushing to `main` redeploys automatically. Apps with no visits for
+12 hours go to sleep; the first visit after that wakes it up (about a minute). Errors
+from Cloud show up in the Error log page and under **Manage app** (bottom right) as logs.
 
 ## Everyday commands
 

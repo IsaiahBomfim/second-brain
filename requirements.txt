@@ -10,5 +10,8 @@ anthropic>=1.0
 # Stage 3: Supabase (Postgres) memory
 supabase>=2.20
 
-# Stage 7: the web app (the [auth] extra adds Google login)
+# Stage 7: the web app (the [auth] extra adds Google login). Streamlit Community Cloud
+# installs everything in this file; the Gmail packages above are only used by the
+# morning briefing, but they're small and harmless there.
 streamlit[auth]>=1.68
+pandas>=2.2

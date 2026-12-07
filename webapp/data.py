@@ -11,14 +11,11 @@ pages and buttons work exactly the same but never touch Supabase or Claude.
 
 import copy
 import functools
-import os
 from datetime import datetime
-from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import anthropic
 import streamlit as st
-from dotenv import load_dotenv
 from supabase import create_client
 
 import actions
@@ -221,18 +218,14 @@ def _cached(**options):
     return wrap
 
 
-# Locally, the app can use the same ANTHROPIC_API_KEY as the terminal commands (.env).
-# On Streamlit Cloud there's no .env, so the key must be in the app's Secrets.
-load_dotenv(Path(__file__).resolve().parent.parent / ".env")
-
-
 def claude():
-    """Claude client for LOG A CHAT, or None if there's no ANTHROPIC_API_KEY in
-    .streamlit/secrets.toml or .env (then the messages fall back to simple templates).
-    Looked up on every save, so adding the key works without restarting the app."""
+    """Claude client for LOG A CHAT, or None if there's no ANTHROPIC_API_KEY in the app's
+    secrets (.streamlit/secrets.toml, or the Secrets box on Streamlit Cloud); then the
+    messages fall back to simple templates. Looked up on every save, so adding the key
+    works without restarting the app."""
     if is_demo():
         return None      # demo mode never calls Claude (no cost, nothing sent anywhere)
-    key = st.secrets.get("ANTHROPIC_API_KEY") or os.environ.get("ANTHROPIC_API_KEY")
+    key = st.secrets.get("ANTHROPIC_API_KEY")
     return _claude_client(key) if key else None
 
 
@@ -501,7 +494,7 @@ def read_resume(pdf_bytes):
         return copy.deepcopy(student_profile.SAMPLE_RESUME)
     client_ = claude()
     if client_ is None:
-        raise RuntimeError("Reading a resume needs ANTHROPIC_API_KEY (in .env or the app's secrets).")
+        raise RuntimeError("Reading a resume needs ANTHROPIC_API_KEY in the app's secrets.")
     return student_profile.read_resume(client_, pdf_bytes)
 
 
@@ -560,7 +553,7 @@ def score_matches():
     else:
         client_ = claude()
         if client_ is None:
-            raise RuntimeError("Scoring needs ANTHROPIC_API_KEY (in .env or the app's secrets).")
+            raise RuntimeError("Scoring needs ANTHROPIC_API_KEY in the app's secrets.")
         stats = matching.score(client(), profile() or {}, today(), matching.claude_scorer(client_),
                                log=lambda *_: None)
     refresh()

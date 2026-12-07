@@ -4,8 +4,6 @@ Every field is a widget with a "pf_" key, so reading a resume can fill them in b
 you review and save. Nothing is saved until you press Save.
 """
 
-from datetime import date
-
 import pandas as pd
 import streamlit as st
 
@@ -19,7 +17,7 @@ state = st.session_state
 
 
 def _years():
-    this = date.today().year
+    this = data.today().year
     return list(range(this - 1, this + 7))
 
 

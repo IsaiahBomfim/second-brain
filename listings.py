@@ -27,11 +27,12 @@ import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import db as dbmod
 from config import (ADZUNA_COUNTRY, ADZUNA_MAX_CALLS, BOARD_DISCOVERY_PER_RUN, BOARD_RECHECK_DAYS,
                     INTERNSHIP_LISTS, JOB_BOARDS, LISTING_STALE_DAYS, MAX_BOARD_COMPANIES,
-                    TARGET_COMPANIES, USE_ADZUNA)
+                    TARGET_COMPANIES, USE_ADZUNA, TIMEZONE)
 from network import company_key
 
 USER_AGENT = "Brewed-internship-finder/1.0 (personal job search; daily)"
@@ -193,7 +194,7 @@ def _date_from(value):
         return None
     try:
         if isinstance(value, (int, float)) or str(value).isdigit():
-            return datetime.fromtimestamp(int(value) / 1000).date()
+            return datetime.fromtimestamp(int(value) / 1000, ZoneInfo(TIMEZONE)).date()
         return datetime.fromisoformat(str(value).replace("Z", "+00:00")).date()
     except (ValueError, OSError):
         return None

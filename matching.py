@@ -18,10 +18,11 @@ import hashlib
 import json
 import re
 from datetime import date, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import db as dbmod
 from config import (BRIEFING_MATCH_MIN_SCORE, BRIEFING_MATCH_NEW_DAYS, BRIEFING_MATCHES_MAX, MATCH_AUTO_MAX,
-                    MATCH_BATCH_SIZE, MATCH_MODEL, MATCH_TOP_N, PRICE_INPUT_PER_M, PRICE_OUTPUT_PER_M)
+                    MATCH_BATCH_SIZE, MATCH_MODEL, MATCH_TOP_N, PRICE_INPUT_PER_M, PRICE_OUTPUT_PER_M, TIMEZONE)
 import outreach
 from listings import same_company
 from warmth import score_people
@@ -490,7 +491,7 @@ def ranked(plan_, scores):
                     "reason": s["reason"] if current else None, "boost": c.get("boost", 0),
                     "people": [outreach.brief(p) for p in c.get("people", [])],
                     "rank": score + c.get("boost", 0) if score is not None else None,
-                    "eligibility": eligibility(c["listing"], plan_.get("today") or date.today())})
+                    "eligibility": eligibility(c["listing"], plan_.get("today") or datetime.now(ZoneInfo(TIMEZONE)).date())})
     out.sort(key=lambda r: (r["rank"] is None, -(r["rank"] or 0), -r["points"]))
     return out
 
