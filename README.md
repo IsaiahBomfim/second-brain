@@ -517,14 +517,31 @@ fetched.
 
 Two steps, so Claude only sees listings worth its time:
 
-1. **A free filter** (no Claude). A listing stays if its title fits one of your roles
-   (e.g. "Data Analyst" also catches analytics and business intelligence roles; a role
-   you typed yourself is matched by its words), it's an internship (entry-level and new
-   grad roles only if you graduate before the summer), it's in one of your locations
-   or the same state (or remote, if you're open to it), and the post doesn't rule out
-   your class year ("rising juniors and seniors", "Class of 2028", "PhD students"...).
+1. **A free filter** (no Claude). A listing stays if:
+   - **Role:** its title fits one of your roles, by keywords and synonyms, any case or
+     plural ("Data Analyst" also catches analytics, business intelligence, BI and
+     insights; "Machine Learning" catches AI, ML, NLP, LLM; "Sports Analytics" catches
+     sports, athletics, NBA...). No roles in your profile? It uses roles that fit your
+     majors and industries (Data Science + Sports, say, gives Data Science, Data
+     Analyst, Machine Learning and Sports Analytics), and the Finder says so. Close
+     matches (the title names the role or a synonym) come first; looser ones (a related
+     word like "data" or "research", or an engineering job that only mentions AI) are
+     only added when fewer than `MATCH_MIN_CANDIDATES` (50) close ones pass.
+   - **Level:** it's an internship (entry-level and new grad roles only if you graduate
+     before the summer).
+   - **Location:** it's in one of your cities ("Boston" = "Boston, MA") or its metro
+     area (Cambridge or Waltham for Boston, Arlington, VA for DC, the Bay Area for San
+     Francisco), or the post only names your state, or it's remote, hybrid, "multiple
+     locations" or doesn't say, when you're open to remote. Elsewhere in the state
+     doesn't count (Houston isn't near Austin).
+   - **Class year:** only clear mismatches are dropped: PhD/master's-only posts,
+     new-grad jobs, and posts for classes 2+ years from yours. Posts that don't say are
+     kept, and so are posts one year off (a sophomore sees "rising seniors" posts); the
+     Finder's eligibility tag shows which is which.
+
    What's left gets points for fit, your industries, target companies, skills the post
-   mentions and how new it is.
+   mentions and how new it is. The aim is about 50-300 listings passing, of which the
+   best 50 get scored.
 2. **Claude scores the best `MATCH_TOP_N` (50)** from 0 to 100 with a one-line reason,
    10 per request with `MATCH_MODEL` (Haiku). It sees your profile without your name
    and the first part of each post. Scoring 50 costs about a cent or less.

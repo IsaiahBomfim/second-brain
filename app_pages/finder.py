@@ -73,8 +73,9 @@ def profile_summary(p):
     """Roles, industries, locations and grad year on one compact card."""
     with st.container(border=True, horizontal=True, vertical_alignment="center", key="fd_profile"):
         with st.container(gap="xsmall", width="stretch"):
-            roles = " · ".join(cards.safe(r) for r in p.get("roles") or [])
-            st.markdown(f":material/person_search: **{roles}**")
+            roles = " · ".join(cards.safe(r) for r in matching.effective_roles(p))
+            guessed = "" if p.get("roles") else "  \n:gray[From your major and industries. Pick roles to choose.]"
+            st.markdown(f":material/person_search: **{roles}**{guessed}")
             places = [cards.safe(x) for x in p.get("locations") or []] + (["Remote"] if p.get("remote_ok") else [])
             parts = [", ".join(cards.safe(i) for i in p.get("industries") or []) or None,
                      " / ".join(places) or None,
@@ -86,7 +87,7 @@ def profile_summary(p):
 
 
 profile = data.profile() or {}
-if not profile.get("roles"):
+if not matching.effective_roles(profile):     # no roles, and no major or industry to go on
     with narrow():
         _intro("finder", "explore", "Find internships that fit you",
                "Tell us what you're looking for and we'll find internships that fit, plus who you "
@@ -379,7 +380,7 @@ with main:
         view = st.segmented_control("Show", list(counts), default="Matches", key="fd_view",
                                     format_func=lambda v: f"{v} ({counts[v]})", label_visibility="collapsed")
         with st.popover(f"Filters ({active})" if active else "Filters", icon=":material/filter_list:"):
-            roles = list(dict.fromkeys(profile.get("roles") or []))
+            roles = matching.effective_roles(profile)
             st.multiselect("Role", roles, key="fd_roles", placeholder="Any role")
             industries = sorted({r["industry"] for r in rows if r["industry"]})
             st.multiselect("Industry", industries, key="fd_industries", placeholder="Any industry",

@@ -1,9 +1,13 @@
 """MATCHING: which internship listings fit your profile, best first.
 
 Two steps:
-1. A free filter, no Claude: the role has to be one you want (by keywords), internships
-   (entry-level roles only if you graduate before the summer), in one of your locations
-   (or remote, if you're open to it), and open to your class year when the post says.
+1. A free filter, no Claude: the role has to be one you want (keywords and synonyms in
+   the title; with no roles in your profile, roles that fit your majors and industries),
+   internships (entry-level roles only if you graduate before the summer; looser
+   keyword matches only when fewer than MATCH_MIN_CANDIDATES close ones pass), in one of
+   your locations (or remote / hybrid / "multiple locations" if you're open to remote),
+   and not clearly for another class year: posts that don't say are kept, and so are
+   posts a year off from yours (the eligibility tag shows it).
    What's left gets points for how well it fits, and the best MATCH_TOP_N go to step 2.
 2. Claude (MATCH_MODEL, a small model) scores each of those from 0 to 100 with a
    one-line reason, MATCH_BATCH_SIZE listings per request.
@@ -22,7 +26,7 @@ from zoneinfo import ZoneInfo
 
 import db as dbmod
 from config import (BRIEFING_MATCH_MIN_SCORE, BRIEFING_MATCH_NEW_DAYS, BRIEFING_MATCHES_MAX, MATCH_AUTO_MAX,
-                    MATCH_BATCH_SIZE, MATCH_MODEL, MATCH_TOP_N, PRICE_INPUT_PER_M, PRICE_OUTPUT_PER_M, TIMEZONE)
+                    MATCH_BATCH_SIZE, MATCH_MIN_CANDIDATES, MATCH_MODEL, MATCH_TOP_N, PRICE_INPUT_PER_M, PRICE_OUTPUT_PER_M, TIMEZONE)
 import outreach
 from listings import same_company
 from warmth import score_people
@@ -34,22 +38,33 @@ DESCRIPTION_CHARS = 1500      # of each listing's text sent to Claude
 # ---------------------------------------------------------------------------
 
 ROLE_TERMS = {
-    "data analyst": (["data analyst", "data analytics", "analytics", "business intelligence", "data science",
-                      "insights analyst"], ["data", "analyst", "insights", "reporting"]),
-    "data science": (["data science", "data scientist", "machine learning", "analytics"],
-                     ["data", "statistics", "ai", "ml"]),
+    "data analyst": (["data analyst", "data analytics", "data analysis", "analytics", "business intelligence",
+                      "bi analyst", "bi developer", "bi", "data science", "insights analyst", "insights",
+                      "reporting analyst", "analytics engineer", "decision science", "data & analytics",
+                      "data and analytics"],
+                     ["data", "analyst", "analysis", "reporting", "sql", "tableau", "power bi", "dashboard",
+                      "metrics"]),
+    "data science": (["data science", "data scientist", "machine learning", "analytics", "statistics",
+                      "statistical", "statistician", "decision science", "applied scientist", "applied science",
+                      "artificial intelligence", "ai", "ml"],
+                     ["data", "quantitative", "modeling", "modelling", "research", "analyst"]),
     "business analyst": (["business analyst", "business analytics", "business intelligence", "strategy analyst",
                           "operations analyst"], ["analyst", "strategy", "operations", "business"]),
     "software engineering": (["software engineer", "software engineering", "software developer",
                               "software development", "swe", "backend", "frontend", "full stack", "full-stack"],
                              ["engineer", "developer", "software", "platform"]),
-    "machine learning": (["machine learning", "ml engineer", "ai engineer", "deep learning", "ai research"],
-                         ["ai", "ml", "data science", "research"]),
+    "machine learning": (["machine learning", "ml engineer", "ai engineer", "deep learning", "ai research",
+                          "artificial intelligence", "ai", "ml", "genai", "generative ai", "llm", "nlp",
+                          "natural language", "computer vision", "mlops", "data science"],
+                         ["research", "data", "model", "modeling", "automation", "robotics", "algorithm"]),
     "product management": (["product manager", "product management", "associate product manager", "apm",
                             "product analyst"], ["product"]),
-    "sports analytics": (["sports analytics", "performance data", "hockey operations", "baseball operations",
-                          "basketball operations", "football operations", "player", "athlete", "sports"],
-                         ["analytics", "fan", "ticketing", "data"]),
+    "sports analytics": (["sports analytics", "sports", "sport", "sports science", "performance data",
+                          "performance analyst", "hockey operations", "baseball operations",
+                          "basketball operations", "football operations", "player", "athlete", "athletics",
+                          "athletic", "baseball", "basketball", "football", "soccer", "hockey", "esports",
+                          "motorsport", "nba", "wnba", "nfl", "mlb", "nhl", "mls"],
+                         ["analytics", "fan", "ticketing", "data", "league", "team", "game", "stadium"]),
     "quantitative analyst": (["quant", "quantitative", "trading", "trader"], ["risk", "research", "analyst"]),
     "financial analyst": (["financial analyst", "finance", "investment banking", "summer analyst", "private equity",
                            "wealth management", "equity research", "investment analyst", "actuarial", "fp&a"],
@@ -62,9 +77,53 @@ ROLE_TERMS = {
 }
 _STOP = {"intern", "internship", "and", "the", "of", "for", "in", "a", "an", "to", "role", "roles"}
 
+# No roles in your profile? These come from your majors and industries instead (in this
+# order, so the first ones count most), so the finder still has something to look for.
+MAJOR_ROLES = {
+    "data science": ["Data Science", "Data Analyst", "Machine Learning"],
+    "computer science": ["Software Engineering", "Machine Learning", "Data Science"],
+    "statistics": ["Data Science", "Data Analyst", "Quantitative Analyst"],
+    "mathematics": ["Quantitative Analyst", "Data Science"],
+    "economics": ["Data Analyst", "Financial Analyst", "Business Analyst"],
+    "business analytics": ["Business Analyst", "Data Analyst", "Marketing Analytics"],
+    "finance": ["Financial Analyst", "Quantitative Analyst"],
+    "information systems": ["Business Analyst", "Data Analyst", "Software Engineering"],
+    "sport management": ["Sports Analytics", "Operations", "Marketing Analytics"],
+    "engineering": ["Software Engineering", "Operations", "Research"],
+}
+INDUSTRY_ROLES = {
+    "data & analytics": ["Data Analyst", "Data Science", "Business Analyst"],
+    "ai": ["Machine Learning", "Data Science"],
+    "sports": ["Sports Analytics"],
+    "finance": ["Financial Analyst", "Quantitative Analyst"],
+    "tech": ["Software Engineering", "Product Management"],
+    "consulting": ["Consulting", "Business Analyst"],
+    "media": ["Marketing Analytics"],
+    "retail": ["Marketing Analytics", "Operations"],
+    "healthcare": ["Data Analyst", "Research"],
+    "education": ["Research"],
+    "government": ["Research", "Operations"],
+}
+
+
+def effective_roles(profile):
+    """The roles the filter looks for: yours, or (if you haven't picked any) roles that
+    fit your majors and industries. Empty only if there's nothing to go on."""
+    profile = profile or {}
+    if profile.get("roles"):
+        return list(profile["roles"])
+    found = []
+    for major in profile.get("majors") or []:
+        found += MAJOR_ROLES.get(major.lower().strip(), [])
+    for industry in profile.get("industries") or []:
+        found += INDUSTRY_ROLES.get(industry.lower().strip(), [])
+    return list(dict.fromkeys(found))
+
 
 def _has(term, text):
-    return re.search(r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])", text) is not None
+    """Whole-word match, plural too ("analyst" finds "Analysts"). Lowercase in, so
+    matching is case-insensitive."""
+    return re.search(r"(?<![a-z0-9])" + re.escape(term) + r"(?:s|es)?(?![a-z0-9])", text) is not None
 
 
 def role_terms(role):
@@ -75,9 +134,25 @@ def role_terms(role):
     return [role.lower().strip()], words
 
 
-def role_fit(listing, roles):
+# An engineering job that only mentions AI ("AI Software Engineer Intern") isn't a data
+# or analytics role, so it only counts as a loose match.
+_ENGINEERING = ["software engineer", "software engineering", "software developer", "developer", "swe", "sde",
+                "engineer", "engineering", "hardware", "firmware", "embedded", "devops", "infrastructure",
+                "infra", "gpu"]
+_AI_WORDS = ["ai", "ml", "llm", "genai", "generative ai", "artificial intelligence"]
+_DATA_WORDS = ["data scien", "machine learning", "ml engineer", "analytic", "analyst", "statistic", "data analy",
+               "applied scien", "research scien", "insight", "business intelligence", "sport"]
+
+
+def _ai_engineering(title):
+    return (any(_has(e, title) for e in _ENGINEERING) and any(_has(a, title) for a in _AI_WORDS)
+            and not any(w in title for w in _DATA_WORDS))
+
+
+def role_fit(listing, roles, loose=True):
     """(points, the role it fits best). 40 when the title says the role (or a close
-    synonym), 20 for a looser match (a related word, or only the list's category)."""
+    synonym), 20 for a looser match (a related word, or only the list's category).
+    loose=False keeps only the close matches."""
     title = listing["title"].lower()
     category = (listing.get("category") or "").lower()
     best = (0, 0, "")         # (rank, -position, role)
@@ -86,6 +161,10 @@ def role_fit(listing, roles):
         rank = (3 if _has(role.lower().strip(), title) else
                 2 if any(_has(t, title) for t in strong) else
                 1 if any(_has(t, title) for t in weak) or any(_has(t, category) for t in strong) else 0)
+        if rank == 2 and _ai_engineering(title) and not _has(role.lower().strip(), title):
+            rank = 1
+        if not loose and rank < 2:
+            rank = 0
         best = max(best, (rank, -i, role))
     rank, _, role = best
     return (40 if rank >= 2 else 20 if rank else 0), (role if rank else None)
@@ -109,7 +188,40 @@ STATES = {"AL": "alabama", "AK": "alaska", "AZ": "arizona", "AR": "arkansas", "C
 CITY_ALIASES = {"new york": ["nyc", "new york city", "manhattan", "brooklyn"],
                 "san francisco": ["sf", "bay area"], "washington": ["washington dc", "washington d c", "d c"],
                 "los angeles": ["la", "santa monica"]}
-COUNTRY_ONLY = re.compile(r"(?i)^(united states( of america)?|usa?|us|multiple locations|various|hybrid|on-?site)$")
+# Commuting distance: a listing in one of these counts as "near" the city (8 points). Other
+# places in the same state don't (Houston isn't near Austin), unless the post only names
+# the state.
+METROS = {
+    "boston": ["cambridge", "somerville", "waltham", "burlington", "lexington", "bedford", "woburn", "quincy",
+               "newton", "needham", "watertown", "brookline", "wellesley", "natick", "framingham",
+               "marlborough", "andover", "medford", "braintree", "canton", "boxborough", "chelsea"],
+    "new york": ["jersey city", "hoboken", "newark", "stamford", "white plains", "long island city", "queens",
+                 "bronx", "staten island", "greenwich", "harrison", "purchase", "weehawken"],
+    "san francisco": ["palo alto", "mountain view", "sunnyvale", "san jose", "menlo park", "redwood city",
+                      "santa clara", "oakland", "berkeley", "cupertino", "san mateo", "foster city", "fremont",
+                      "milpitas", "south san francisco", "emeryville", "burlingame", "los gatos", "san bruno",
+                      "san carlos", "brisbane", "pleasanton", "san ramon", "los altos"],
+    "seattle": ["bellevue", "redmond", "kirkland", "bothell", "everett", "renton", "tacoma", "issaquah"],
+    "chicago": ["evanston", "naperville", "schaumburg", "oak brook", "deerfield", "northbrook", "skokie",
+                "lake forest", "rosemont", "downers grove", "itasca", "lombard"],
+    "washington": ["arlington", "alexandria", "reston", "mclean", "tysons", "bethesda", "herndon", "rockville",
+                   "silver spring", "fairfax", "chantilly", "falls church", "vienna", "gaithersburg",
+                   "college park", "columbia", "dulles", "annapolis junction", "fort meade", "laurel"],
+    "austin": ["round rock", "cedar park", "georgetown", "pflugerville", "san marcos", "leander"],
+    "los angeles": ["santa monica", "pasadena", "burbank", "culver city", "long beach", "glendale", "el segundo",
+                    "torrance", "playa vista", "hawthorne", "irvine", "costa mesa", "venice", "manhattan beach",
+                    "west hollywood", "beverly hills", "marina del rey", "thousand oaks", "carson"],
+    "atlanta": ["alpharetta", "marietta", "sandy springs", "duluth", "decatur", "norcross", "kennesaw",
+                "peachtree corners", "dunwoody", "smyrna", "roswell"],
+    "denver": ["boulder", "aurora", "englewood", "lakewood", "broomfield", "golden", "westminster", "littleton",
+               "louisville", "centennial", "greenwood village", "lone tree"],
+}
+# Metros that cross state lines (DC's suburbs are in Virginia and Maryland).
+METRO_STATES = {"new york": {"NY", "NJ", "CT"}, "washington": {"DC", "VA", "MD"}}
+# Places that don't name a city: kept (they could be anywhere, including near you).
+COUNTRY_ONLY = re.compile(r"(?i)^(\(?(united states( of america)?|usa?|u\.s\.a?\.?|us|north america|anywhere"
+                          r"|nationwide|multiple( locations| cities| offices)?|various( locations)?|flexible"
+                          r"|hybrid|on-?site|in-?office|tbd|to be determined)\)?[ .]*)+$")
 
 
 def _place(location):
@@ -125,8 +237,12 @@ def _norm(text):
 
 
 def _state_of(place):
-    """'Austin, TX' or 'Boston, Massachusetts, United States' -> 'TX' / 'MA', else None."""
-    for part in [p.strip() for p in place.split(",")][1:]:
+    """'Austin, TX', 'Boston, Massachusetts, United States' or just 'Massachusetts' ->
+    'TX' / 'MA' / 'MA', else None."""
+    parts = [re.sub(r"\(.*?\)", "", p).strip() for p in place.split(",")]
+    if len(parts) == 1 and _norm(parts[0]) in ("new york", "washington"):
+        return None                            # the city or the state? Leave it to the city match
+    for part in parts[1:] if len(parts) > 1 else parts:
         if part.upper() in STATES:
             return part.upper()
         name = _norm(part)
@@ -147,21 +263,24 @@ def location_fit(listing, profile):
     if not wanted:
         return 0, True, None
     real = [p for p in places if not COUNTRY_ONLY.match(p.strip()) and not _has("remote", p.lower())]
-    if not real:
-        return (3, True, None) if not remote else (0, False, None)
+    if not real:                       # "Hybrid", "Multiple locations", "United States" or none
+        return (3, True, None) if not remote or remote_ok else (0, False, None)
     state_hit = None
     for want in wanted:
         city, state = _place(want)
         names = [city] + CITY_ALIASES.get(city, [])
         for place in real:
             where = _state_of(place)
+            head = _norm(place.split(",")[0])
+            if (where in METRO_STATES.get(city, {state}) and any(_has(n, head) for n in METROS.get(city, []))
+                    and not state_hit):
+                state_hit = want               # Cambridge, MA is near Boston; Cambridge, UK isn't
             if where and state and where != state:
                 continue                       # Brooklyn, OH isn't New York
-            head = _norm(place.split(",")[0])
             if city and any(_has(n, head) for n in names):
                 return 15, True, want
-            if state and where == state and not state_hit:
-                state_hit = want
+            if state and where == state and "," not in place and not state_hit:
+                state_hit = want               # just "Massachusetts": somewhere in your state
     if state_hit:
         return 8, True, f"near {state_hit}"
     return 0, False, None
@@ -254,8 +373,13 @@ def eligibility(listing, today):
     return "Sophomore-friendly" if allowed & {2, 3} else "Junior+"
 
 
+YEAR_SLACK = 1      # keep posts this many class years off from yours (tagged, not dropped)
+
+
 def year_fit(listing, left, today):
-    """(points, ok, label) for your class year."""
+    """(points, ok, label) for your class year. Only clear mismatches are dropped:
+    graduate-student posts, new-grad jobs before your last year, and posts for classes
+    more than YEAR_SLACK years from yours. Posts that don't say are kept."""
     if left is None:
         return 0, True, None
     if listing.get("level") == "entry":
@@ -267,6 +391,8 @@ def year_fit(listing, left, today):
         return 0, True, None
     if left in allowed or (left <= 0 and 0 in allowed):
         return 10, True, "your class year"
+    if min(abs(a - left) for a in allowed) <= YEAR_SLACK:
+        return 0, True, None             # a year off: the eligibility tag says so
     return 0, False, None
 
 
@@ -287,7 +413,7 @@ def prefilter(listings, profile, today, companies=(), network=None):
     "boost"}]. network: outreach.index_people(...), so listings where you know people
     rank higher (and are more likely to reach Claude)."""
     profile = profile or {}
-    roles = profile.get("roles") or []
+    roles = effective_roles(profile)
     left = years_left(profile.get("grad_year"), today)
     industries = {i.lower() for i in profile.get("industries") or []}
     industry_of = {c["id"]: (c.get("industry") or "").lower() for c in companies}
@@ -302,7 +428,7 @@ def prefilter(listings, profile, today, companies=(), network=None):
         pts, role = role_fit(listing, roles)
         if not pts:
             continue
-        points, why = pts, [role]
+        points, why, pts_role = pts, [role], pts
         pts, ok, label = location_fit(listing, profile)
         if not ok:
             continue
@@ -331,7 +457,13 @@ def prefilter(listings, profile, today, companies=(), network=None):
             points += 5 if age <= 7 else 2 if age <= 30 else 0
         people = outreach.people_at(listing, network) if network else []
         lift = outreach.boost(people)
-        out.append({"listing": listing, "points": points + lift, "why": why, "people": people, "boost": lift})
+        out.append({"listing": listing, "points": points + lift, "why": why, "people": people, "boost": lift,
+                    "close": pts_role >= 40})
+    close = [c for c in out if c["close"]]
+    if len(close) >= MATCH_MIN_CANDIDATES:
+        out = close                            # plenty of close matches: leave out the loose ones
+    for c in out:
+        del c["close"]
     out.sort(key=lambda c: (c["listing"].get("first_seen") or "", c["listing"]["id"]), reverse=True)
     out.sort(key=lambda c: -c["points"])       # best first; newest first among equals
     return out

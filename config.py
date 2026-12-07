@@ -140,6 +140,9 @@ ADZUNA_MAX_CALLS = 5          # searches per morning (your roles, as internships
 # estimated cost in Settings or with `python main.py --match`.
 MATCH_MODEL = "claude-haiku-5-5"
 MATCH_TOP_N = 50
+# The free filter keeps close role matches (the title says the role or a synonym). Only
+# when fewer than this many pass does it add looser ones (a related word in the title).
+MATCH_MIN_CANDIDATES = 50
 MATCH_BATCH_SIZE = 10         # listings per Claude request
 MATCH_AUTO_MAX = 15
 # Knowing people at a company moves its listings up: 1 point per 10 warmth of your
