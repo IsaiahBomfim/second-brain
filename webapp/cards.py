@@ -8,7 +8,7 @@ from urllib.parse import quote
 import streamlit as st
 
 from briefing import fmt_day, fmt_time
-from webapp import data
+from webapp import access, data
 
 ACTION_ICONS = {"reply": "💬", "accept_connection": "🤝", "event": "📅", "todo": "📝", "read": "📖"}
 PRIORITY_DOTS = {"high": "🔴", "medium": "🟡", "low": "⚪", "ignore": "⚪"}
@@ -101,7 +101,7 @@ def open_link(task):
             return "https://www.linkedin.com/mynetwork/invitation-manager/"
         return "https://www.linkedin.com/messaging/"
     if task.get("gmail_id"):
-        account = quote(st.secrets.get("ALLOWED_EMAIL", ""))
+        account = quote(access.owner_email())
         return f"https://mail.google.com/mail/?authuser={account}#all/{task['gmail_id']}"
     return None
 

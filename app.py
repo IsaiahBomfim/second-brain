@@ -1,13 +1,14 @@
 """Brewed web app: run with  streamlit run app.py
 
-This file is the front door: it sets up the page, makes sure the visitor is YOU
-(Google login + ALLOWED_EMAIL), then hands off to the page you picked.
+This file is the front door: it sets up the page, checks who the visitor is (Google
+login: OWNER_EMAIL gets real data, VIEWER_EMAILS get the demo; see webapp/access.py),
+then hands off to the page you picked.
 """
 
 import streamlit as st
 
 from config import APP_EMOJI, APP_NAME, APP_TAGLINE
-from webapp import data, theme, welcome
+from webapp import access, data, theme, welcome
 
 # The browser tab says "Today · Brewed" (set below, once the page is known).
 st.set_page_config(page_icon=APP_EMOJI)
@@ -21,7 +22,7 @@ DASHBOARD_PAGES = {"", "calendar", "applications", "finder", "people", "log_chat
 
 
 def require_login():
-    """Stop the app unless the visitor is logged in as ALLOWED_EMAIL."""
+    """Stop the app unless the visitor is the owner or a viewer (webapp/access.py)."""
     if not st.user.get("is_logged_in", False):   # missing = treat as logged out
         st.set_page_config(page_title=APP_NAME)
         st.title(f"{APP_EMOJI} {APP_NAME}")
@@ -30,10 +31,9 @@ def require_login():
         st.button("Log in with Google", on_click=st.login, type="primary", width="stretch")
         st.stop()
 
-    allowed = st.secrets.get("ALLOWED_EMAIL", "").strip().lower()
-    email = (st.user.get("email") or "").strip().lower()
-    # email_verified guards against accounts that claim an address they don't own.
-    if not allowed or email != allowed or not st.user.get("email_verified", False):
+    role = access.role_for(st.user.get("email"), st.user.get("email_verified", False))
+    access.set_role(role)
+    if role is None:
         st.set_page_config(page_title=APP_NAME)
         st.title(f"{APP_EMOJI} {APP_NAME}")
         st.error("Access denied.")
@@ -61,8 +61,11 @@ pages = [
             help="Your network as a graph: people, companies, applications, events and notes."),
     # Opened from People with ?id=...; not in the top menu.
     st.Page("app_pages/person.py", title="Person", icon=":material/person:", visibility="hidden"),
-    st.Page("app_pages/settings.py", title="Settings", icon=":material/settings:", visibility="hidden"),
 ]
+if access.is_owner():   # viewers don't get these pages at all (their URLs go to Today)
+    pages += [
+        st.Page("app_pages/settings.py", title="Settings", icon=":material/settings:", visibility="hidden"),
+    ]
 nav = st.navigation(pages, position="top")
 # Set the layout exactly once per run, here: two different layouts in one run (say
 # centered here and wide in the page) can leave the page flipping between them.
@@ -71,10 +74,13 @@ st.set_page_config(page_title=f"{nav.title} · {APP_NAME}",
 if nav.url_path in DASHBOARD_PAGES:
     theme.limit_width()
 
-# DEMO MODE (see demo.py). On the first load, a link with ?demo=1 turns it on; after
-# that the sidebar toggle decides. While it's on, ?demo=1 stays in the address, so
-# reloading the page (a new session) stays in the demo instead of showing real data.
-if data.DEMO_KEY not in st.session_state:
+# DEMO MODE (see demo.py). Viewers are always in it (data.is_demo() says so too). For
+# the owner: on the first load, a link with ?demo=1 turns it on; after that the sidebar
+# toggle decides. While it's on, ?demo=1 stays in the address, so reloading the page
+# (a new session) stays in the demo instead of showing real data.
+if access.is_viewer():
+    st.session_state[data.DEMO_KEY] = True
+elif data.DEMO_KEY not in st.session_state:
     st.session_state[data.DEMO_KEY] = st.query_params.get("demo", "").lower() in ("1", "true", "yes", "on")
 
 
@@ -86,12 +92,16 @@ def _demo_toggled():
 
 with st.sidebar:
     st.caption(f"Logged in as {st.user.get('email')}")
-    st.toggle("Demo mode", value=data.is_demo(), key="demo_toggle", on_change=_demo_toggled,
-              help="Swap in a made-up network to show the app without your real data. "
-                   "Buttons work, but changes only last until you reload or close the page.")
+    if access.is_owner():
+        st.toggle("Demo mode", value=data.is_demo(), key="demo_toggle", on_change=_demo_toggled,
+                  help="Swap in a made-up network to show the app without your real data. "
+                       "Buttons work, but changes only last until you reload or close the page.")
+    else:
+        st.caption("Viewer access: you're exploring a demo with made-up data.")
     if data.is_demo():
         st.button("Reset demo data", on_click=data.reset_demo, icon=":material/restart_alt:")
-    st.page_link("app_pages/settings.py", label="Settings", icon=":material/settings:")
+    if access.is_owner():
+        st.page_link("app_pages/settings.py", label="Settings", icon=":material/settings:")
     st.button(f"About {APP_NAME}", on_click=welcome.open_on, args=(nav.url_path,),
               icon=":material/info:")
     st.button("Log out", on_click=st.logout)

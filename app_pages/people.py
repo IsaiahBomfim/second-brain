@@ -15,7 +15,7 @@ import linkedin
 import warmth
 from config import COLD_AFTER_DAYS, COLD_MIN_IMPORTANCE, WARMTH_BANDS
 from design import WARMTH
-from webapp import cards, data, layout
+from webapp import access, cards, data, layout
 from webapp.empty import LINKEDIN_FLAG, empty_state
 
 PAGE_SIZE = 20
@@ -37,6 +37,9 @@ if st.session_state.get("people_toast"):
 
 @st.dialog("Import LinkedIn connections", width="medium")
 def linkedin_dialog():
+    if access.is_viewer():      # viewer access never imports anything
+        st.info("Importing is turned off for viewer access. The demo network is already loaded.")
+        return
     with st.expander("How to get the file from LinkedIn", icon=":material/help:"):
         st.markdown(
             "1. On LinkedIn, click your photo (**Me**) → **Settings & Privacy**.\n"
@@ -235,7 +238,8 @@ with main:
             company_options = sorted({p["company_name"] for p in people if p["company_name"]}, key=str.lower)
             companies = st.multiselect("Company", company_options, key="people_company")
             sort = st.selectbox("Sort by", list(SORTS), key="people_sort")
-        if st.button("Import LinkedIn", icon=":material/upload_file:", key="people_import"):
+        if access.is_owner() and st.button("Import LinkedIn", icon=":material/upload_file:",
+                                           key="people_import"):
             linkedin_dialog()
 
     # Cheap filtering on the cached list (no database calls).

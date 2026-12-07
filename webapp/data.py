@@ -34,6 +34,7 @@ import people as people_mod
 import student_profile
 from config import TIMEZONE, WEEKLY_CHAT_GOAL
 from warmth import score_people
+from webapp import access
 
 CACHE_SECONDS = 60
 
@@ -123,7 +124,8 @@ DEMO_KEY = "demo_on"        # st.session_state[DEMO_KEY]: True while demo mode i
 
 
 def is_demo():
-    return bool(st.session_state.get(DEMO_KEY, False))
+    """Demo mode: always for viewers (webapp/access.py), else the owner's switch."""
+    return access.is_viewer() or bool(st.session_state.get(DEMO_KEY, False))
 
 
 @st.cache_data(show_spinner="Making up a network…", max_entries=2)

@@ -15,7 +15,7 @@ import brain
 from applications import ACTIVE
 from briefing import fmt_day
 from webapp import calendar_items as cal
-from webapp import cards, data, layout
+from webapp import access, cards, data, layout
 from webapp.empty import empty_state
 
 CHAT_TYPES = {"coffee_chat", "call", "event"}   # what counts toward the weekly goal
@@ -198,7 +198,8 @@ def goal_panel():
         st.caption(note + " Coffee chats, calls and events count.")
         with st.container(horizontal=True, gap="small"):
             st.page_link("app_pages/log_chat.py", label="Log a chat", icon=":material/forum:")
-            st.page_link("app_pages/settings.py", label="Change goal", icon=":material/flag:")
+            if access.is_owner():       # Settings isn't a page for viewers
+                st.page_link("app_pages/settings.py", label="Change goal", icon=":material/flag:")
 
 
 with side:

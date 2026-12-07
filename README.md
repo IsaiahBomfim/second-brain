@@ -48,6 +48,7 @@ Gmail search queries ──> gmail_source.py ──> skip already-seen (db.py)
 | `outreach.py` | People you know at each listing's company, their ranking boost, and the "Reach out first" message |
 | `app_pages/finder.py` | The Finder page: ranked internship matches, filters, Save / Dismiss |
 | `webapp/layout.py` | The dashboard layout: stat tiles, a main column and a side panel |
+| `webapp/access.py` | Who can log in: the owner (real data) and viewers (always the demo) |
 | `webapp/welcome.py`, `webapp/empty.py` | The first-login welcome screen, and what each page shows before it has data |
 
 ## Setup (in this order)
@@ -212,7 +213,7 @@ short labels are sent to the graph, never email text.
    cp .streamlit/secrets.toml.example .streamlit/secrets.toml
    python -c "import secrets; print(secrets.token_hex(32))"
    ```
-   Fill in `ALLOWED_EMAIL`, `SUPABASE_URL`, `SUPABASE_KEY`, and the `[auth]` section.
+   Fill in `OWNER_EMAIL`, `VIEWER_EMAILS`, `SUPABASE_URL`, `SUPABASE_KEY`, and the `[auth]` section.
    (`ANTHROPIC_API_KEY`, used by Log a chat, is read from `.env` when running locally.)
    Use the printed random string as `cookie_secret`. `secrets.toml` is gitignored.
 3. **Run it:**
@@ -220,6 +221,12 @@ short labels are sent to the graph, never email text.
    streamlit run app.py
    ```
    It opens http://localhost:8501. Log in with Google; any other account sees "Access denied."
+
+**Who can log in.** `OWNER_EMAIL` is you: your real data and every page. `VIEWER_EMAILS`
+(comma-separated) are people testing the app: they're always in demo mode (made-up data)
+and can't turn it off, import LinkedIn connections, upload a resume, or open Settings or
+the owner-only pages. Any other Google account sees "Access denied." Viewers' emails
+are only used to let them in and to remember that they've seen the welcome screen.
 
 **Demo mode.** To show the app without your real data, turn on **Demo mode** in the
 sidebar, or open the app with `?demo=1` at the end of the address. Every page then shows

@@ -16,7 +16,7 @@ import streamlit as st
 import design
 import student_profile as sp
 from config import APP_NAME, APP_TAGLINE
-from webapp import data
+from webapp import access, data
 from webapp.empty import go_import_linkedin
 
 FINDER = "app_pages/finder.py"
@@ -184,7 +184,8 @@ def render():
                 _go_finder()
             if st.button("Log a chat", icon=":material/forum:", key="welcome_chat"):
                 _go("app_pages/log_chat.py")
-            if st.button("Import LinkedIn", icon=":material/upload_file:", key="welcome_linkedin"):
+            if access.is_owner() and st.button("Import LinkedIn", icon=":material/upload_file:",
+                                               key="welcome_linkedin"):
                 _close()
                 go_import_linkedin()
             demo_label = "Explore the demo" if data.is_demo() else "Try demo mode"

@@ -11,7 +11,7 @@ import streamlit as st
 
 import student_profile as sp
 from config import RESUME_MAX_MB
-from webapp import data
+from webapp import access, data
 
 P = "pf_"                      # widget key prefix
 EXP_EDITOR = P + "exp_editor"  # the experience table's own (edits) state
@@ -114,15 +114,19 @@ def render(save_label="Save profile"):
 
     with st.container(border=True):
         st.subheader("Skills and experience", anchor=False)
-        st.caption("Optional: upload your resume and Claude fills in your skills and experience "
-                   "for you to check. The PDF is read once and never saved."
-                   + (" In demo mode the file isn't read or sent anywhere; a sample fills in."
-                      if data.is_demo() else ""))
-        with st.container(horizontal=True, vertical_alignment="bottom"):
-            st.file_uploader("Resume (PDF)", type="pdf", key=P + "resume",
-                             max_upload_size=RESUME_MAX_MB)
-            st.button("Fill in from resume", icon=":material/auto_awesome:", key=P + "read",
-                      on_click=_read_resume)
+        if access.is_viewer():      # viewer access never uploads anything
+            st.caption("Resume upload is turned off for viewer access. Add skills and experience "
+                       "by hand below.")
+        else:
+            st.caption("Optional: upload your resume and Claude fills in your skills and experience "
+                       "for you to check. The PDF is read once and never saved."
+                       + (" In demo mode the file isn't read or sent anywhere; a sample fills in."
+                          if data.is_demo() else ""))
+            with st.container(horizontal=True, vertical_alignment="bottom"):
+                st.file_uploader("Resume (PDF)", type="pdf", key=P + "resume",
+                                 max_upload_size=RESUME_MAX_MB)
+                st.button("Fill in from resume", icon=":material/auto_awesome:", key=P + "read",
+                          on_click=_read_resume)
         notice = state.pop(P + "notice", None)
         if notice:
             (st.success if notice[0] == "success" else st.error)(notice[1])

@@ -13,9 +13,12 @@ import pandas as pd
 import streamlit as st
 
 from config import INTERNSHIP_LISTS, USE_ADZUNA
-from webapp import cards, data
+from webapp import access, cards, data
 
 cards.page_header("Settings")
+if not access.is_owner():      # app.py doesn't even list this page for viewers
+    st.error("Settings are only for the app's owner.")
+    st.stop()
 
 with st.container(border=True, horizontal=True, vertical_alignment="center", key="settings_profile"):
     with st.container(gap="xsmall", width="stretch"):
