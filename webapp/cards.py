@@ -206,20 +206,3 @@ def snoozed_row(task):
         st.markdown(f"{ACTION_ICONS.get(task.get('action'), '•')} {safe(task['title'])} · until "
                  f"{fmt_day(date.fromisoformat(task['snoozed_until']))}")
         st.button("Wake up", key=f"wake_{task['id']}", on_click=_wake, args=(task,))
-
-
-def _reached_out(person):
-    data.log_contact(person["id"], summary="Reached out (app)")
-    st.toast(f"Logged contact with {person['name']}")
-
-
-def reconnect_card(person):
-    """A going-cold person with a copyable check-in line and a 'Reached out' button."""
-    with st.container(border=True):
-        quiet = f"{person['days_since']} days quiet" if person.get("days_since") is not None else "no contact logged"
-        company = f" · {safe(person['company'])}" if person.get("company") else ""
-        st.markdown(f"**{safe(person['name'])}**{company}")
-        st.caption(f"{quiet} · warmth {person.get('warmth', '?')} {warmth_dot(person)}")
-        if person.get("check_in_line"):
-            st.code(person["check_in_line"], language=None, wrap_lines=True)
-        st.button("✅ Reached out", key=f"reach_{person['id']}", on_click=_reached_out, args=(person,))

@@ -1,4 +1,4 @@
-"""The profile form, shared by the onboarding screen and Settings.
+"""The profile form, on the Finder page (first-visit set-up and Edit profile).
 
 Every field is a widget with a "pf_" key, so reading a resume can fill them in before
 you review and save. Nothing is saved until you press Save.
@@ -41,6 +41,11 @@ def _load_once():
     if state.get(P + "for") != who or P + "name" not in state:
         _put(data.profile())
         state[P + "for"] = who
+
+
+def reset():
+    """Forget unsaved changes: the next render fills in what's saved again."""
+    state.pop(P + "name", None)
 
 
 def _read_resume():

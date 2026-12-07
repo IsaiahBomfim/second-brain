@@ -68,6 +68,10 @@ COLD_AFTER_DAYS = 30
 RECONNECT_MAX = 3
 RECONNECT_REPEAT_DAYS = 7
 
+# Today's weekly networking goal: coffee chats, calls and events logged this week
+# (Monday to Sunday). You can change it in Settings; this is the starting value.
+WEEKLY_CHAT_GOAL = 3
+
 # --- Warmth score (0-100 per person) ---
 # score = 100 * sum(weight * factor), where each factor is between 0 and 1:
 #   recency    halves every WARMTH_HALF_LIFE_DAYS since the last contact

@@ -299,3 +299,70 @@ div[role="dialog"] {
 @media (max-width: 640px) {
   .bw-logo img { width: 84px; height: 106px; }
 }
+
+/* Finder: the profile form and intro cards keep the old centered width on the wide page.
+   The wrapper itself is no card (the card rule catches keyed containers), so the cards
+   in it get their surface back. */
+.stApp .st-key-fd_narrow { max-width: 736px; width: 100%; margin: 0 auto; }
+.stApp .st-key-fd_narrow[data-test-scroll-behavior] { background: transparent; }
+.stApp .st-key-fd_narrow [data-testid="stVerticalBlock"][data-test-scroll-behavior][height="auto"] {
+  background: var(--sb-surface);
+}
+
+/* One-row summary cards (the Finder's profile, Settings' profile link): the text column
+   inside stays flat, like the card around it. */
+.stApp .st-key-fd_profile [data-testid="stVerticalBlock"][data-test-scroll-behavior],
+.stApp .st-key-settings_profile [data-testid="stVerticalBlock"][data-test-scroll-behavior] { background: transparent; }
+/* On a phone, the button goes under the text instead of squeezing it. */
+@media (max-width: 640px) {
+  .stApp .st-key-fd_profile, .stApp .st-key-settings_profile { flex-direction: column; align-items: flex-start; }
+  .stApp .st-key-fd_profile > [data-testid="stLayoutWrapper"],
+  .stApp .st-key-settings_profile > [data-testid="stLayoutWrapper"] { flex: 0 0 auto; width: 100%; }
+}
+
+/* The welcome screen's featured "New · Internship Finder" card: the accent as a soft
+   glow border and a faint gradient, so it reads as the place to start. */
+.stApp .st-key-welcome_finder {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--sb-accent) 12%, var(--sb-surface)) 0%,
+                                      var(--sb-surface) 65%);
+  border: 1px solid color-mix(in srgb, var(--sb-accent) 55%, var(--sb-border));
+  border-radius: var(--sb-radius-card);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--sb-accent) 10%, transparent),
+              0 0 28px color-mix(in srgb, var(--sb-accent) 16%, transparent);
+  padding: var(--sb-space-lg);
+}
+.stApp .st-key-welcome_finder [data-testid="stMarkdownContainer"] p { color: var(--sb-text-secondary); }
+.stApp .st-key-welcome_finder strong { color: var(--sb-text); }
+
+/* ---- Today: the "Next 7 days" strip (app_pages/today.py) ------------------------- */
+/* Seven equal cells: weekday, date, and how many things are on that day. Busy days
+   get the accent count; today gets an accent outline. */
+.bw-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.bw-day {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 6px 0;
+  border: 1px solid var(--sb-border);
+  border-radius: var(--sb-radius-button);
+  background: var(--sb-bg);
+}
+.bw-day.bw-today { border-color: var(--sb-accent); }
+.bw-dow { font-size: 11px; color: var(--sb-text-muted); text-transform: uppercase; letter-spacing: .3px; }
+.bw-date { font-size: var(--sb-size-body); font-weight: 600; color: var(--sb-text); }
+.bw-count {
+  min-width: 20px; padding: 0 6px; border-radius: 999px;
+  font-size: 12px; text-align: center; color: var(--sb-text-muted);
+}
+.bw-busy .bw-count {
+  background: color-mix(in srgb, var(--sb-accent) 18%, transparent);
+  color: var(--sb-accent);
+  font-weight: 600;
+}
+
+/* ---- Calendar: item rows (app_pages/calendar.py) --------------------------------- */
+/* Tappable items in the day list, the agenda and the overdue list read like a list:
+   left-aligned, so a long title wraps under itself instead of centering. */
+.st-key-cal_agenda button, .st-key-cal_overdue button, [class*="st-key-item_"] button {
+  justify-content: flex-start;
+  text-align: left;
+}
+.st-key-cal_agenda button p, .st-key-cal_overdue button p, [class*="st-key-item_"] button p { text-align: left; }

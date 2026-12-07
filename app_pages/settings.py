@@ -1,8 +1,9 @@
-"""SETTINGS: your internship-search profile, and where internship listings come from.
+"""SETTINGS: a link to your internship-search profile, your weekly networking goal,
+and where internship listings come from.
 
-Opened from the sidebar. The profile is the same form as the onboarding screen
-(webapp/profile_form.py). The sources section shows what the morning run found
-(listings.py) and can read every source again right away.
+Opened from the sidebar. The profile itself lives on the Finder page (one form to
+maintain: webapp/profile_form.py). The sources section shows what the morning run
+found (listings.py) and can read every source again right away.
 """
 
 from collections import Counter
@@ -12,14 +13,32 @@ import pandas as pd
 import streamlit as st
 
 from config import INTERNSHIP_LISTS, USE_ADZUNA
-from webapp import cards, data, profile_form
+from webapp import cards, data
 
 cards.page_header("Settings")
-st.caption("Your internship-search profile. Brewed uses it to find and rank internships, "
-           "and to spot people you know at each company.")
 
-if profile_form.render():
-    st.toast("Profile saved", icon=":material/check_circle:")
+with st.container(border=True, horizontal=True, vertical_alignment="center", key="settings_profile"):
+    with st.container(gap="xsmall", width="stretch"):
+        st.markdown("**Internship profile**")
+        st.caption("Your roles, locations, skills and resume live on the Finder page. Brewed uses "
+                   "them to find and rank internships, and to spot people you know at each company.")
+    if st.button("Edit in Finder", icon=":material/explore:", key="settings_edit_profile"):
+        st.session_state["fd_edit"] = True       # opens the form on the Finder page
+        st.switch_page("app_pages/finder.py")
+
+with st.container(border=True, key="settings_goal"):
+    st.markdown("**Weekly networking goal**")
+    st.caption("How many coffee chats, calls or events you want to log each week. Today shows "
+               "your progress." + (" In demo mode the change lasts until you reload." if data.is_demo() else ""))
+    with st.container(horizontal=True, vertical_alignment="bottom"):
+        goal = st.number_input("Chats per week", min_value=1, max_value=20, step=1,
+                               value=data.chat_goal(), key="settings_goal_n")
+        if st.button("Save goal", icon=":material/flag:", key="settings_goal_save"):
+            try:
+                data.set_chat_goal(goal)
+                st.toast(f"Weekly goal: {goal} chats", icon=":material/check_circle:")
+            except Exception as exc:     # e.g. schema.sql not re-run yet
+                st.error(f"Couldn't save the goal: {exc}. Re-run schema.sql, then try again.")
 
 # ---------------------------------------------------------------------------
 # Internship sources
@@ -75,4 +94,4 @@ with st.container(border=True, key="sources"):
                 if stats["failed"]:
                     st.warning("Couldn't read: " + ", ".join(stats["failed"][:10])
                                + ". Their listings stay as they were.")
-    st.page_link("app_pages/finder.py", label="See your matches in the Finder", icon=":material/travel_explore:")
+    st.page_link("app_pages/finder.py", label="See your matches in the Finder", icon=":material/explore:")

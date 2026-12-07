@@ -42,11 +42,12 @@ Gmail search queries ──> gmail_source.py ──> skip already-seen (db.py)
 | `.streamlit/config.toml` | Streamlit's theme (repeats design.py's main colors) |
 | `webapp/theme.py`, `webapp/styles.css` | The custom CSS every page loads (cards, buttons, phone tweaks) |
 | `student_profile.py` | Your internship-search profile, and reading your resume with Claude |
-| `webapp/profile_form.py`, `webapp/onboarding.py` | The profile form (Settings and the first-visit set-up) |
+| `webapp/profile_form.py` | The profile form (on the Finder page: first-visit set-up and Edit profile) |
 | `listings.py` | Internship listings: company job boards, community lists on GitHub, optional Adzuna; merging and closing |
 | `matching.py` | Which listings fit your profile: a free filter, then Claude's 0-100 scores (saved, rescored only when needed) |
 | `outreach.py` | People you know at each listing's company, their ranking boost, and the "Reach out first" message |
 | `app_pages/finder.py` | The Finder page: ranked internship matches, filters, Save / Dismiss |
+| `webapp/layout.py` | The dashboard layout: stat tiles, a main column and a side panel |
 | `webapp/welcome.py`, `webapp/empty.py` | The first-login welcome screen, and what each page shows before it has data |
 
 ## Setup (in this order)
@@ -229,9 +230,57 @@ in-memory copy that belongs to that browser tab only, never Supabase, and demo m
 calls Claude. Reloading keeps you in the demo with fresh data; **Reset demo data** does
 the same without reloading. Turn the toggle off to see your own data again.
 
-**First visit.** The first time an account logs in, a welcome screen explains the app in
-three points and offers three ways to start: **Log a chat**, **Import LinkedIn**, or
-**Try demo mode** (or **Skip for now**). It shows once per account, remembered in the
+**Today** is a dashboard: four tiles (due today, overdue, chats this week compared
+with the same days last week, active applications), your tasks by urgency and the
+morning briefing, and a side panel with the top 3 people to **reach out to** (with
+check-in lines to copy), the **next 7 days** at a glance, and your **weekly networking
+goal** ("2 of 3 chats this week": coffee chats, calls and events since Monday). The goal
+starts at `WEEKLY_CHAT_GOAL` in `config.py`; change it in **Settings**. **Re-run
+`schema.sql`** to add the column it's saved in (until then it stays at the default).
+On a laptop the side panel sits on the right; on a phone it comes after the tasks.
+
+**Calendar** has tiles for today, the next 7 days (and the busiest day), events in the
+next 30 days and anything overdue, with the month or week view on the left and, on the
+right, an **agenda** for the next 7 days and an **overdue** list. Tap any item for its
+details.
+
+**Applications** has tiles for active applications, interviews, offers and your
+response rate (how many heard back: an assessment, interview, offer or rejection), with
+the board on the left and, on the right, a **pipeline** chart (how many reached each
+stage), applications **waiting 14+ days** with no news (each with a follow-up message to
+copy), and **upcoming deadlines** (next steps and saved-listing deadlines in the next 3
+weeks).
+
+**Finder** has tiles for matches (and how many are new this week), strong fits (score
+80+), matches where you know someone, and deadlines in the next 7 days, with the matches
+on the left and, on the right, how **complete your profile** is (and the most useful
+thing to add next), your **target companies** with open matches and who you know at
+each, and a **watchlist** of the listings you saved, soonest deadline first.
+
+**People** has tiles for everyone you know (and how many you added this month), warm
+connections, people going cold (★★ or ★★★ and 30+ days quiet) and key contacts (★★★),
+with the list on the left and, on the right, a **warmth** bar (hot to frozen), who's
+**cooling this week** (drops a warmth level in the next 7 days unless you reach out),
+your **top companies** by people you know (tap one to filter the list), and who you
+**recently added**.
+
+**Log a chat** has tiles for chats this week (against your goal), the last 30 days, your
+goal streak (full weeks in a row that met the goal) and open follow-ups from chats, with
+the form on the left and, on the right, a mini profile of the person you pick (warmth,
+last contact, notes and open tasks), your **recent chats**, and a few **good coffee chat
+questions**.
+
+A **person's page** has tiles for their warmth (and how it changed in the last 30 days),
+last contact, touchpoints in the last 90 days and open tasks, with notes and the
+timeline on the left and, on the right, a **warmth over time** chart, a card for their
+**company** (who else you know there and your applications there), and **their tasks**.
+The Brain page's side panel shows the same details in one narrow column.
+
+**First visit.** The first time an account logs in, a welcome screen features the
+**Internship Finder**, explains the app in three points, and offers ways to start: **Try
+the internship finder** (the main one), **Log a chat**, **Import LinkedIn**, or **Try demo
+mode** (or **Skip for now**, which goes to the Finder's profile set-up if you have no
+profile yet). It shows once per account, remembered in the
 `user_state` table (just the login email and when), so **re-run `schema.sql`** after this
 update. Without that table it still works but comes back on each new visit. Reopen it
 any time with **About Brewed** in the sidebar. Every page also has a helpful empty state:
@@ -288,9 +337,11 @@ Re-running skips emails it already checked.
 
 The finder starts from a short profile: name, school, major(s), graduation year, the
 roles, industries and locations you want (or remote), and target companies (prefilled
-from `TARGET_COMPANIES` in `config.py`). It's asked for once, right after the
-first-visit welcome screen (**Skip for now** is fine), and you can change it any time
-in **Settings** in the sidebar. **Re-run `schema.sql`** to add the `profiles` table.
+from `TARGET_COMPANIES` in `config.py`). It lives on the **Finder** page: with no
+profile yet, the Finder opens on the form (the welcome screen's **Try the internship
+finder** and **Skip for now** both lead there, and you can skip it again). Once it's
+saved, the Finder shows a compact summary with **Edit profile**. Settings links there
+too, so there's one form. **Re-run `schema.sql`** to add the `profiles` table.
 
 **Resume (optional).** Upload a PDF and tap **Fill in from resume**: Claude
 (`RESUME_MODEL`, one small request) pulls out your skills and experience, plus your

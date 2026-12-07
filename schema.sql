@@ -255,6 +255,9 @@ create table if not exists user_state (
     welcomed_at timestamptz not null default now()
 );
 alter table user_state enable row level security;
+-- Your weekly networking goal (Today page); empty means config.py's WEEKLY_CHAT_GOAL.
+alter table user_state add column if not exists weekly_chat_goal int
+    check (weekly_chat_goal between 1 and 20);
 
 -- ============================================================================
 -- Internship finder

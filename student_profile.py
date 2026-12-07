@@ -1,6 +1,6 @@
 """Your internship-search profile: who you are and what you're looking for.
 
-Filled in on the onboarding screen (after the welcome) or in Settings, and optionally
+Filled in on the Finder page (first-visit set-up or Edit profile), and optionally
 from your resume: Claude reads the PDF and pulls out your skills and experience, and
 you review and edit everything before it's saved. The resume itself is never stored,
 only what you keep from it.

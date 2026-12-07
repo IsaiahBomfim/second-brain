@@ -1,7 +1,9 @@
 """The welcome screen: shown the first time someone logs in (app.py decides when).
 
-What the app does in three points, plus three ways to start: log a chat, import
-LinkedIn, or try demo mode. "About Brewed" in the sidebar opens it again.
+A featured banner for the internship finder, what the app does in three points, and
+ways to start: the finder (the main one), log a chat, import LinkedIn, or try demo
+mode. "Skip for now" goes to the finder's profile set-up when there's no profile yet.
+"About Brewed" in the sidebar opens it again.
 Whether a login has seen it lives in Supabase (data.seen_welcome / mark_welcomed).
 """
 
@@ -12,9 +14,12 @@ from html import escape
 import streamlit as st
 
 import design
+import student_profile as sp
 from config import APP_NAME, APP_TAGLINE
-from webapp import data, onboarding
+from webapp import data
 from webapp.empty import go_import_linkedin
+
+FINDER = "app_pages/finder.py"
 
 OPEN_KEY = "welcome_open"   # the page it's showing on, or None when closed
 
@@ -107,7 +112,6 @@ def should_show(page_path, email):
         state[OPEN_KEY] = page_path if first_time else None
         if first_time:
             data.mark_welcomed(email)              # once is enough, even if they skip it
-            onboarding.queue()                     # then the profile set-up
     if state[OPEN_KEY] is not None and state[OPEN_KEY] != page_path:
         state[OPEN_KEY] = None
     return state[OPEN_KEY] is not None
@@ -130,12 +134,40 @@ def _go(page):
     st.switch_page(page)
 
 
+def _go_finder():
+    """To the Finder; with no profile yet it opens on the set-up form (with Skip for now)."""
+    if not sp.is_started(data.profile()):
+        st.session_state["fd_setup"] = True
+    _go(FINDER)
+
+
+def _skip():
+    """Skip the welcome: on a first visit with no profile, set it up next (on the Finder)."""
+    if sp.is_started(data.profile()):
+        _close()
+        st.rerun()
+    _go_finder()
+
+
+def finder_banner():
+    """The featured "New · Internship Finder" card (styled by .st-key-welcome_finder)."""
+    with st.container(key="welcome_finder", gap="small"):
+        with st.container(horizontal=True, vertical_alignment="center", gap="small"):
+            st.badge("New", icon=":material/auto_awesome:", color="green")
+            st.markdown("**Internship Finder**", width="content")
+        st.markdown("Personalized internship matches, plus the people you already know at each company.")
+        if st.button("Try the internship finder", type="primary", icon=":material/arrow_forward:",
+                     icon_position="right", key="welcome_finder_btn"):
+            _go_finder()
+
+
 def render():
     with st.container(key="welcome", horizontal_alignment="center", gap="medium"):
         st.html(LOGO)
         st.title(f"Welcome to {APP_NAME}", anchor=False, text_alignment="center")
         st.markdown(f"{APP_TAGLINE} Your network, your follow-ups and your job search "
                     "in one calm place.", text_alignment="center")
+        finder_banner()
 
         cards = "".join(
             f'<div class="bw-card"><span class="bw-slot" data-icon="{icon}"></span>'
@@ -147,7 +179,10 @@ def render():
 
         st.markdown("**Where do you want to start?**", text_alignment="center")
         with st.container(horizontal=True, horizontal_alignment="center", gap="small"):
-            if st.button("Log a chat", type="primary", icon=":material/forum:", key="welcome_chat"):
+            if st.button("Try the internship finder", type="primary", icon=":material/explore:",
+                         key="welcome_finder_start"):
+                _go_finder()
+            if st.button("Log a chat", icon=":material/forum:", key="welcome_chat"):
                 _go("app_pages/log_chat.py")
             if st.button("Import LinkedIn", icon=":material/upload_file:", key="welcome_linkedin"):
                 _close()
@@ -157,4 +192,5 @@ def render():
                 st.session_state[data.DEMO_KEY] = True
                 st.session_state.pop("demo_toggle", None)   # the sidebar switch redraws as on
                 _go("app_pages/today.py")
-        st.button("Skip for now", type="tertiary", key="welcome_skip", on_click=_close)
+        if st.button("Skip for now", type="tertiary", key="welcome_skip"):
+            _skip()

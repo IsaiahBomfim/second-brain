@@ -7,15 +7,17 @@ This file is the front door: it sets up the page, makes sure the visitor is YOU
 import streamlit as st
 
 from config import APP_EMOJI, APP_NAME, APP_TAGLINE
-from webapp import data, onboarding, theme, welcome
+from webapp import data, theme, welcome
 
 # The browser tab says "Today · Brewed" (set below, once the page is known).
 st.set_page_config(page_icon=APP_EMOJI)
 theme.apply()   # the design system's CSS (design.py + webapp/styles.css), on every page
 st.logo(theme.wordmark())   # "Brewed" in the top-left corner (tap it to go to Today)
 
-# Pages that need the full window width; the rest use the narrower centered layout.
+# Pages that need the full window width; dashboard pages (a main column plus a side
+# panel, webapp/layout.py) are wide up to ~1200px; the rest use the centered layout.
 WIDE_PAGES = {"applications", "brain"}
+DASHBOARD_PAGES = {"", "calendar", "applications", "finder", "people", "log_chat", "person"}   # url paths ("" is Today): stat tiles + side panel, capped at 1200px
 
 
 def require_login():
@@ -49,7 +51,7 @@ pages = [
     st.Page("app_pages/job_applications.py", title="Applications", icon=":material/work:",
             url_path="applications",
             help="Every job application by status, with next steps and stats."),
-    st.Page("app_pages/finder.py", title="Finder", icon=":material/travel_explore:",
+    st.Page("app_pages/finder.py", title="Finder", icon=":material/explore:",
             help="Internships that fit your profile, ranked, with the people you know there."),
     st.Page("app_pages/people.py", title="People", icon=":material/group:",
             help="Everyone you're in touch with: search, filter, and see who's going cold."),
@@ -65,7 +67,9 @@ nav = st.navigation(pages, position="top")
 # Set the layout exactly once per run, here: two different layouts in one run (say
 # centered here and wide in the page) can leave the page flipping between them.
 st.set_page_config(page_title=f"{nav.title} · {APP_NAME}",
-                   layout="wide" if nav.url_path in WIDE_PAGES else "centered")
+                   layout="wide" if nav.url_path in WIDE_PAGES | DASHBOARD_PAGES else "centered")
+if nav.url_path in DASHBOARD_PAGES:
+    theme.limit_width()
 
 # DEMO MODE (see demo.py). On the first load, a link with ?demo=1 turns it on; after
 # that the sidebar toggle decides. While it's on, ?demo=1 stays in the address, so
@@ -103,10 +107,6 @@ else:
 # The first time someone logs in, the welcome screen shows instead of the page.
 if welcome.should_show(nav.url_path, st.user.get("email")):
     welcome.render()
-    st.stop()
-# ...then, once, the internship-search profile (skippable; also in Settings).
-if onboarding.should_show(nav.url_path):
-    onboarding.render()
     st.stop()
 
 nav.run()

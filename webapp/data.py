@@ -32,7 +32,7 @@ import matching
 import outreach
 import people as people_mod
 import student_profile
-from config import TIMEZONE
+from config import TIMEZONE, WEEKLY_CHAT_GOAL
 from warmth import score_people
 
 CACHE_SECONDS = 60
@@ -70,6 +70,38 @@ def mark_welcomed(email):
                                                  ignore_duplicates=True).execute()
     except Exception:
         pass   # no table yet: the session flag above still hides it until the next visit
+
+
+GOAL_KEY = "weekly_chat_goal"
+
+
+def chat_goal():
+    """Your weekly networking goal (chats a week). Saved per login in user_state; until
+    you change it (or in demo mode), config.py's WEEKLY_CHAT_GOAL."""
+    state = st.session_state
+    if is_demo():
+        return state.get("demo_" + GOAL_KEY, WEEKLY_CHAT_GOAL)
+    if GOAL_KEY not in state:
+        state[GOAL_KEY] = WEEKLY_CHAT_GOAL
+        try:
+            rows = (_supabase().table("user_state").select(GOAL_KEY)
+                    .eq("email", profile_email()).limit(1).execute().data)
+            if rows and rows[0].get(GOAL_KEY):
+                state[GOAL_KEY] = rows[0][GOAL_KEY]
+        except Exception:
+            pass   # no column yet (schema.sql not re-run): use the default
+    return state[GOAL_KEY]
+
+
+def set_chat_goal(n):
+    """Save a new weekly goal (demo mode: only for this session)."""
+    n = max(1, min(20, int(n)))
+    if is_demo():
+        st.session_state["demo_" + GOAL_KEY] = n
+        return
+    _supabase().table("user_state").upsert({"email": profile_email(), GOAL_KEY: n},
+                                           on_conflict="email").execute()
+    st.session_state[GOAL_KEY] = n
 
 
 def client():

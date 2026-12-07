@@ -20,6 +20,13 @@ def apply():
     st.html(f"<style>\n{design.css_variables()}\n{CSS_FILE.read_text()}\n</style>")
 
 
+def limit_width(max_px=1200):
+    """Dashboard pages: wide layout, but the content stops at max_px and stays centered,
+    so cards and the side panel don't stretch across a big screen."""
+    st.html(f'<style>[data-testid="stMainBlockContainer"] {{ max-width: {max_px}px; '
+            f'margin-left: auto; margin-right: auto; }}</style>')
+
+
 def wordmark():
     """The header logo: a small coffee cup in the accent color plus the app's name,
     as an SVG made from design.py (so a color change there updates it too).
