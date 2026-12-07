@@ -138,6 +138,10 @@ MATCH_MODEL = "claude-haiku-5-5"
 MATCH_TOP_N = 50
 MATCH_BATCH_SIZE = 10         # listings per Claude request
 MATCH_AUTO_MAX = 15
+# Knowing people at a company moves its listings up: 1 point per 10 warmth of your
+# warmest connection there (at least 1), +1 for each other warm or hot one, up to this.
+# (Claude's scores are 0-100, so 12 is enough to lift a listing past similar ones.)
+NETWORK_BOOST_MAX = 12
 # "Send thank-you to <Name>": due this many days after the chat (high priority).
 THANK_YOU_DUE_DAYS = 1
 # "Follow up with <Name>": due this many days after the chat (4 weeks).

@@ -29,6 +29,7 @@ import demo
 import linkedin
 import listings as listings_mod
 import matching
+import outreach
 import people as people_mod
 import student_profile
 from config import TIMEZONE
@@ -456,7 +457,8 @@ def listing_scores():
 
 def match_plan():
     """What passes your filter, and what still needs a score (with the cost)."""
-    return matching.plan(listings(), listing_scores(), profile() or {}, today(), companies())
+    return matching.plan(listings(), listing_scores(), profile() or {}, today(), companies(),
+                         outreach.index_people(people(), companies()))
 
 
 def matches(plan=None):
@@ -478,3 +480,20 @@ def score_matches():
                                log=lambda *_: None)
     refresh()
     return stats
+
+
+def draft_reach_out(listing, person_id):
+    """(message, written_by) for "Reach out first": Claude's draft, or a template in demo
+    mode, without a key, or if Claude fails. Nothing is sent: you copy it."""
+    person = people_by_id().get(person_id)
+    if person is None:
+        raise RuntimeError("That person isn't in your network any more.")
+    key = claude()
+    if key is None:
+        return outreach.fallback(person, listing, profile()), "template"
+    mine = [i for i in interactions() if i.get("person_id") == person_id and i.get("summary")]
+    last = max(mine, key=lambda i: i["date"])["summary"] if mine else None
+    try:
+        return outreach.draft(key, person, listing, profile(), last, today()), "claude"
+    except Exception:            # noqa: BLE001 - the template is good enough
+        return outreach.fallback(person, listing, profile()), "template"

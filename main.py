@@ -331,7 +331,8 @@ def match_listings(db, today):
         print("No profile yet for MY_EMAIL. Fill it in under Settings in the app first.")
         return
     scores = {s["listing_id"]: s for s in load_listing_scores(db)}
-    p = matching.plan(load_listings(db), scores, profile, today, load_companies(db))
+    p = matching.plan(load_listings(db), scores, profile, today, load_companies(db),
+                      matching.network_index(db, today))
     todo = p["to_score"]
     print(f"{len(p['candidates']):,} open listings pass your filter; the top {len(p['top'])} get scored.")
     if not todo:

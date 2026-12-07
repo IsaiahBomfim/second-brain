@@ -14,6 +14,7 @@ import streamlit as st
 
 from config import INTERNSHIP_LISTS, MATCH_TOP_N, USE_ADZUNA
 import matching
+import outreach
 from webapp import cards, data, profile_form
 
 cards.page_header("Settings")
@@ -127,17 +128,47 @@ with st.container(border=True, key="matching"):
 
     if rows:
         table = pd.DataFrame([{
-            "Score": r["score"], "Company": r["company"], "Role": r["title"],
+            "Score": r["score"], "Boost": f"+{r['boost']}" if r["boost"] else "", "Company": r["company"],
+            "Role": r["title"],
             "Location": ", ".join(r["locations"][:2]) + (f" +{len(r['locations']) - 2}" if len(r["locations"]) > 2 else ""),
+            "People you know": outreach.people_label(r["people"]),
             "Why": r["reason"] or "Not scored yet", "Link": r["url"],
         } for r in rows[:MATCH_TOP_N]])
         st.dataframe(
             table, hide_index=True, height=360,
             column_config={"Score": st.column_config.ProgressColumn("Score", min_value=0, max_value=100, format="%d"),
+                           "Boost": st.column_config.TextColumn("Boost", help="Extra ranking points for people you "
+                                                                "know there (warmer = more)"),
                            "Why": st.column_config.TextColumn("Why", width="large"),
                            "Link": st.column_config.LinkColumn("Link", display_text="Open")},
-            alt="Your best-matching internship listings with Claude's 0 to 100 score and the reason, "
-                "highest score first.")
-        st.caption("A preview: the finder page with filters, saving and people you know comes next.")
+            alt="Your best-matching internship listings, ranked by Claude's 0 to 100 score plus a boost for "
+                "people you know there, with the warmest person you know and the reason.")
+        st.caption("Ranked by score plus boost. A preview: the finder page with filters and saving comes next.")
+
+        # Reach out first: a message to the warmest person you know at that company.
+        known = [r for r in rows[:MATCH_TOP_N] if r["people"]]
+        if known:
+            st.markdown("**Reach out first**")
+            st.caption("Before applying, ask someone you know there about the team. Brewed drafts the message "
+                       "to your warmest connection there (or whoever you pick); you copy it and send it yourself.")
+            with st.container(horizontal=True, vertical_alignment="bottom"):
+                pick = st.selectbox("Listing", known, key="reach_listing",
+                                    format_func=lambda r: f"{r['company']} · {r['title']}")
+                to = st.selectbox("To", pick["people"], key=f"reach_to_{pick['id']}",
+                                  format_func=lambda p: f"{p['name']} ({p['warmth_band']}, {p['warmth']})")
+                if st.button("Draft message", icon=":material/edit_note:", key="reach_draft"):
+                    with st.spinner("Writing…"):
+                        message, by = data.draft_reach_out(pick, to["id"])
+                    state["reach_message"] = (pick["id"], to["id"], message, by)
+            saved = state.get("reach_message")
+            if saved and saved[:2] == (pick["id"], to["id"]):
+                st.code(saved[2], language=None, wrap_lines=True)
+                note = ("Written by Claude from what you know about them." if saved[3] == "claude" else
+                        "A template (demo mode doesn't use Claude)." if data.is_demo() else
+                        "A template (Claude wasn't available). Make it your own before sending.")
+                with st.container(horizontal=True, vertical_alignment="center"):
+                    st.caption(note + " Copy it with the button in the corner.", width="stretch")
+                    if to.get("linkedin_url"):
+                        st.link_button("Open LinkedIn", to["linkedin_url"], icon=":material/open_in_new:")
     elif data.profile():
         st.info("Nothing passes your filter yet. Try more roles or locations, or turn on remote.")

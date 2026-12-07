@@ -45,6 +45,7 @@ Gmail search queries ──> gmail_source.py ──> skip already-seen (db.py)
 | `webapp/profile_form.py`, `webapp/onboarding.py` | The profile form (Settings and the first-visit set-up) |
 | `listings.py` | Internship listings: company job boards, community lists on GitHub, optional Adzuna; merging and closing |
 | `matching.py` | Which listings fit your profile: a free filter, then Claude's 0-100 scores (saved, rescored only when needed) |
+| `outreach.py` | People you know at each listing's company, their ranking boost, and the "Reach out first" message |
 | `webapp/welcome.py`, `webapp/empty.py` | The first-login welcome screen, and what each page shows before it has data |
 
 ## Setup (in this order)
@@ -349,6 +350,24 @@ waits for you: **Settings** shows how many are waiting with the estimated cost a
 **Score** button, or run `python main.py --match`, which asks before sending anything.
 **Re-run `schema.sql`** to add the `listing_scores` table. In demo mode the scores are
 made up and nothing is sent to Claude.
+
+### Internship finder: people you know
+
+Every match shows the people in your network at that company (matched by company name,
+so "Fidelity Investments" finds your Fidelity contacts), warmest first, with their
+warmth. Knowing someone moves a listing up: the ranking is Claude's score plus a
+**boost** of 1 point per 10 warmth of your warmest connection there (at least 1), plus 1
+for each other warm or hot one, up to `NETWORK_BOOST_MAX` (12). So a hot contact lifts a
+listing past similar ones, but a much better fit still wins. The boost also helps those
+listings reach Claude's top 50.
+
+**Reach out first** (under the matches in Settings): pick a listing where you know
+someone and **Draft message**. Brewed writes a short note to your warmest connection
+there (or whoever you pick) asking for a few minutes about the team. Claude
+(`CHAT_MODEL`) writes it from their role, how warm you are and a summary of your last
+conversation, and never invents shared history. Without a key, or in demo mode, it's a
+simple template. Brewed never sends it: copy it and send it yourself (there's a button
+to open their LinkedIn when it's known).
 
 ### Keeping connections warm
 

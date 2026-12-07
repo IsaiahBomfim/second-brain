@@ -22,7 +22,9 @@ from datetime import date, datetime, timezone
 import db as dbmod
 from config import (MATCH_AUTO_MAX, MATCH_BATCH_SIZE, MATCH_MODEL, MATCH_TOP_N, PRICE_INPUT_PER_M,
                     PRICE_OUTPUT_PER_M)
+import outreach
 from listings import same_company
+from warmth import score_people
 
 DESCRIPTION_CHARS = 1500      # of each listing's text sent to Claude
 
@@ -262,8 +264,10 @@ def profile_hash(profile):
     return hashlib.sha256(json.dumps(keep, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
-def prefilter(listings, profile, today, companies=()):
-    """Listings that pass the filter, best first: [{"listing", "points", "why"}]."""
+def prefilter(listings, profile, today, companies=(), network=None):
+    """Listings that pass the filter, best first: [{"listing", "points", "why", "people",
+    "boost"}]. network: outreach.index_people(...), so listings where you know people
+    rank higher (and are more likely to reach Claude)."""
     profile = profile or {}
     roles = profile.get("roles") or []
     left = years_left(profile.get("grad_year"), today)
@@ -307,7 +311,9 @@ def prefilter(listings, profile, today, companies=()):
         if seen:
             age = (today - date.fromisoformat(seen[:10])).days
             points += 5 if age <= 7 else 2 if age <= 30 else 0
-        out.append({"listing": listing, "points": points, "why": why})
+        people = outreach.people_at(listing, network) if network else []
+        lift = outreach.boost(people)
+        out.append({"listing": listing, "points": points + lift, "why": why, "people": people, "boost": lift})
     out.sort(key=lambda c: (c["listing"].get("first_seen") or "", c["listing"]["id"]), reverse=True)
     out.sort(key=lambda c: -c["points"])       # best first; newest first among equals
     return out
@@ -444,10 +450,10 @@ def demo_scorer(profile, listings, today):
 # Putting it together
 # ---------------------------------------------------------------------------
 
-def plan(listings, scores, profile, today, companies=()):
+def plan(listings, scores, profile, today, companies=(), network=None):
     """What there is to score. scores: {listing_id: row} from listing_scores."""
     h = profile_hash(profile)
-    candidates = prefilter(listings, profile, today, companies)
+    candidates = prefilter(listings, profile, today, companies, network)
     top = candidates[:MATCH_TOP_N]
     to_score = [c["listing"] for c in top if (scores.get(c["listing"]["id"]) or {}).get("profile_hash") != h]
     return {"hash": h, "candidates": candidates, "top": top, "to_score": to_score,
@@ -456,22 +462,32 @@ def plan(listings, scores, profile, today, companies=()):
 
 def ranked(plan_, scores):
     """Every listing that passed the filter, with its score and reason when it has a
-    current one. Scored first (highest score), then the rest by the filter's points."""
+    current one, the people you know there and their boost. Scored first, by score plus
+    boost ("rank"), then the rest by the filter's points."""
     out = []
     for c in plan_["candidates"]:
         s = scores.get(c["listing"]["id"])
         current = s and s.get("profile_hash") == plan_["hash"]
-        out.append({**c["listing"], "points": c["points"], "why": c["why"],
-                    "score": s["score"] if current else None, "reason": s["reason"] if current else None})
-    out.sort(key=lambda r: (r["score"] is None, -(r["score"] or 0), -r["points"]))
+        score = s["score"] if current else None
+        out.append({**c["listing"], "points": c["points"], "why": c["why"], "score": score,
+                    "reason": s["reason"] if current else None, "boost": c.get("boost", 0),
+                    "people": [outreach.brief(p) for p in c.get("people", [])],
+                    "rank": score + c.get("boost", 0) if score is not None else None})
+    out.sort(key=lambda r: (r["rank"] is None, -(r["rank"] or 0), -r["points"]))
     return out
+
+
+def network_index(db, today):
+    """outreach.index_people() for the database: everyone with their warmth today."""
+    people = score_people(dbmod.load_people(db), dbmod.load_interactions(db), today)
+    return outreach.index_people(people, dbmod.load_companies(db))
 
 
 def score(db, profile, today, scorer, limit=None, model=MATCH_MODEL, log=print):
     """Score what plan() says needs it (at most `limit`) and save. Returns stats."""
     rows = dbmod.load_listings(db)
     scores = {s["listing_id"]: s for s in dbmod.load_listing_scores(db)}
-    p = plan(rows, scores, profile, today, dbmod.load_companies(db))
+    p = plan(rows, scores, profile, today, dbmod.load_companies(db), network_index(db, today))
     todo = p["to_score"][:limit] if limit else p["to_score"]
     found, failed = scorer(profile, todo, today) if todo else ([], 0)
     now = datetime.now(timezone.utc).isoformat()
@@ -491,7 +507,7 @@ def daily(db, profile, today, client, log=print):
     """The morning run: score a few new listings by itself; a big run waits for your OK."""
     rows = dbmod.load_listings(db)
     scores = {s["listing_id"]: s for s in dbmod.load_listing_scores(db)}
-    p = plan(rows, scores, profile, today, dbmod.load_companies(db))
+    p = plan(rows, scores, profile, today, dbmod.load_companies(db), network_index(db, today))
     if not p["to_score"]:
         log(f"  Matches: {len(p['candidates']):,} listings pass your filter; all of the top "
             f"{len(p['top'])} are scored.")
