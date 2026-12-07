@@ -49,6 +49,8 @@ Gmail search queries ──> gmail_source.py ──> skip already-seen (db.py)
 | `app_pages/finder.py` | The Finder page: ranked internship matches, filters, Save / Dismiss |
 | `webapp/layout.py` | The dashboard layout: stat tiles, a main column and a side panel |
 | `webapp/access.py` | Who can log in: the owner (real data) and viewers (always the demo) |
+| `webapp/feedback.py`, `app_pages/feedback.py` | The 💬 Feedback button and form, and the owner-only list |
+| `webapp/errors.py`, `app_pages/errors.py` | The friendly "Something went wrong" card, and the owner-only Error log |
 | `webapp/welcome.py`, `webapp/empty.py` | The first-login welcome screen, and what each page shows before it has data |
 
 ## Setup (in this order)
@@ -227,6 +229,23 @@ short labels are sent to the graph, never email text.
 and can't turn it off, import LinkedIn connections, upload a resume, or open Settings or
 the owner-only pages. Any other Google account sees "Access denied." Viewers' emails
 are only used to let them in and to remember that they've seen the welcome screen.
+
+**Feedback.** Every page has a **💬 Feedback** button in the bottom-right corner. It
+opens a short form (what's good, what's confusing, anything else) and saves it to the
+`feedback` table with the page and the sender's login email, even from demo mode, so
+**re-run `schema.sql`** once to create the table. Only you can read it: **Feedback** in the
+sidebar lists everything newest first, with filters by page (hidden while demo mode is
+on, since it's real data).
+
+**When something breaks.** Nobody sees a traceback. If a page hits an error, a short
+"Something went wrong" card with a refresh hint shows instead, and the real error (page,
+type and message, the traceback, who hit it, and whether it was demo mode) is saved to
+the `errors` table (the same `schema.sql` re-run creates it) and printed to the terminal.
+The same error is saved once per visit, not on every rerun. Only you can read them:
+**Error log** in the sidebar, newest first, filterable by page (hidden in demo mode). On
+the card, you also get the error message under **Details**. Errors outside a page (say, a
+button's action) get Streamlit's own short message instead (`showErrorDetails = "none"`
+in `.streamlit/config.toml`); those are only in the terminal / Streamlit Cloud logs.
 
 **Demo mode.** To show the app without your real data, turn on **Demo mode** in the
 sidebar, or open the app with `?demo=1` at the end of the address. Every page then shows

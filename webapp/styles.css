@@ -366,3 +366,19 @@ div[role="dialog"] {
   text-align: left;
 }
 .st-key-cal_agenda button p, .st-key-cal_overdue button p, [class*="st-key-item_"] button p { text-align: left; }
+
+/* ---- Feedback button (webapp/feedback.py) ------------------------------------------ */
+/* Floats in the bottom-right corner of every page, above the content. */
+.stApp .st-key-feedback_btn {
+  position: fixed;
+  right: var(--sb-space-lg);
+  bottom: var(--sb-space-lg);
+  width: auto;
+  z-index: 100;
+}
+.stApp .st-key-feedback_btn button {
+  border-radius: var(--sb-radius-pill);
+  background: var(--sb-surface);
+  box-shadow: var(--sb-shadow-float);
+}
+

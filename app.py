@@ -8,7 +8,7 @@ then hands off to the page you picked.
 import streamlit as st
 
 from config import APP_EMOJI, APP_NAME, APP_TAGLINE
-from webapp import access, data, theme, welcome
+from webapp import access, data, errors, feedback, theme, welcome
 
 # The browser tab says "Today · Brewed" (set below, once the page is known).
 st.set_page_config(page_icon=APP_EMOJI)
@@ -65,6 +65,9 @@ pages = [
 if access.is_owner():   # viewers don't get these pages at all (their URLs go to Today)
     pages += [
         st.Page("app_pages/settings.py", title="Settings", icon=":material/settings:", visibility="hidden"),
+        st.Page("app_pages/feedback.py", title="Feedback", icon=":material/reviews:", visibility="hidden"),
+        st.Page("app_pages/errors.py", title="Error log", icon=":material/bug_report:",
+                url_path="errors", visibility="hidden"),
     ]
 nav = st.navigation(pages, position="top")
 # Set the layout exactly once per run, here: two different layouts in one run (say
@@ -85,7 +88,6 @@ elif data.DEMO_KEY not in st.session_state:
 
 
 
-
 def _demo_toggled():
     st.session_state[data.DEMO_KEY] = st.session_state.demo_toggle
 
@@ -102,6 +104,8 @@ with st.sidebar:
         st.button("Reset demo data", on_click=data.reset_demo, icon=":material/restart_alt:")
     if access.is_owner():
         st.page_link("app_pages/settings.py", label="Settings", icon=":material/settings:")
+        st.page_link("app_pages/feedback.py", label="Feedback", icon=":material/reviews:")
+        st.page_link("app_pages/errors.py", label="Error log", icon=":material/bug_report:")
     st.button(f"About {APP_NAME}", on_click=welcome.open_on, args=(nav.url_path,),
               icon=":material/info:")
     st.button("Log out", on_click=st.logout)
@@ -114,9 +118,17 @@ if data.is_demo():
 else:
     st.query_params.pop("demo", None)
 
+# The 💬 Feedback button, floating in the bottom-right corner of every page.
+feedback.button(nav.title)
+
 # The first time someone logs in, the welcome screen shows instead of the page.
 if welcome.should_show(nav.url_path, st.user.get("email")):
     welcome.render()
     st.stop()
 
-nav.run()
+# A page that breaks shows a friendly card (and the error is logged for the owner's
+# Error log) instead of a traceback. st.stop() and st.rerun() aren't caught.
+try:
+    nav.run()
+except Exception as exc:
+    errors.show(nav.title, exc)

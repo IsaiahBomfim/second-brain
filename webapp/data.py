@@ -73,6 +73,57 @@ def mark_welcomed(email):
         pass   # no table yet: the session flag above still hides it until the next visit
 
 
+# ---------------------------------------------------------------------------
+# Feedback (the 💬 button). Always the real database, even in demo mode: viewers are
+# always in the demo, and their feedback is the point. Only the owner can read it.
+# ---------------------------------------------------------------------------
+
+FEEDBACK_FIELDS = ("good", "confusing", "other")
+FEEDBACK_MAX = 2000           # characters per box (schema.sql checks it too)
+
+
+def send_feedback(page, **answers):
+    """Save one feedback form: good / confusing / other (any can be empty, not all)."""
+    row = {f: (answers.get(f) or "").strip()[:FEEDBACK_MAX] or None for f in FEEDBACK_FIELDS}
+    if not any(row.values()):
+        raise ValueError("Write something in at least one box first.")
+    email = (st.user.get("email") or "").strip().lower()
+    _supabase().table("feedback").insert({"email": email, "page": page, **row}).execute()
+
+
+def feedback_list(limit=500):
+    """Everything sent, newest first. Owner only."""
+    if not access.is_owner():
+        raise PermissionError("Only the app's owner can read feedback.")
+    return (_supabase().table("feedback").select("*").order("created_at", desc=True)
+            .limit(limit).execute().data)
+
+
+
+# ---------------------------------------------------------------------------
+# Error log (webapp/errors.py writes it when a page breaks). Real database even in demo
+# mode, like feedback: viewers' errors are the ones worth knowing about.
+# ---------------------------------------------------------------------------
+
+ERROR_MAX = 8000              # characters of traceback kept per error
+
+
+def log_error(page, error, details=None):
+    """Save one error: the page, "Type: message", and the traceback text."""
+    email = (st.user.get("email") or "").strip().lower() or None
+    _supabase().table("errors").insert({
+        "page": page, "error": error[:1000], "details": (details or "")[-ERROR_MAX:] or None,
+        "email": email, "demo": is_demo(),
+    }).execute()
+
+
+def error_list(limit=500):
+    """Logged errors, newest first. Owner only."""
+    if not access.is_owner():
+        raise PermissionError("Only the app's owner can read the error log.")
+    return (_supabase().table("errors").select("*").order("created_at", desc=True)
+            .limit(limit).execute().data)
+
 GOAL_KEY = "weekly_chat_goal"
 
 

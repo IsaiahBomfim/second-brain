@@ -67,6 +67,9 @@ buttonRadius = "6px"
 
 [client]
 toolbarMode = "minimal"             # hide developer menu items
+# Never show a traceback. Pages that break get Brewed's own friendly card (webapp/errors.py);
+# this covers the rest (say, a button's on_click) with Streamlit's short generic message.
+showErrorDetails = "none"
 
 [browser]
 gatherUsageStats = false

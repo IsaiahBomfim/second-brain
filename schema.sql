@@ -363,3 +363,34 @@ alter table briefings add column if not exists matches jsonb not null default '[
 alter table messages enable row level security;
 alter table people   enable row level security;
 alter table tasks    enable row level security;
+
+-- ============================================================================
+-- Testing the app with other people
+-- ============================================================================
+
+-- Feedback from the 💬 Feedback button (any page, owner or viewer). Only the owner sees
+-- the list (the Feedback page). Row Level Security is on, like every table here.
+create table if not exists feedback (
+    id         bigint generated always as identity primary key,
+    created_at timestamptz not null default now(),
+    email      text not null,                 -- lowercased login email of who sent it
+    page       text,                          -- the page they were on, e.g. "Today"
+    good       text check (char_length(good) <= 2000),       -- what's good
+    confusing  text check (char_length(confusing) <= 2000),  -- what's confusing
+    other      text check (char_length(other) <= 2000),      -- anything else
+    check (coalesce(good, confusing, other) is not null)
+);
+alter table feedback enable row level security;
+
+-- Errors anyone hit in the app (the friendly "Something went wrong" card logs them;
+-- webapp/errors.py). Only the owner sees the list (the Error log page).
+create table if not exists errors (
+    id         bigint generated always as identity primary key,
+    created_at timestamptz not null default now(),
+    page       text,                          -- the page it happened on, e.g. "People"
+    error      text not null,                 -- type and message, e.g. "KeyError: 'name'"
+    details    text,                          -- the traceback (where in the code it broke)
+    email      text,                          -- lowercased login email of who hit it
+    demo       boolean not null default false -- true if it happened in demo mode
+);
+alter table errors enable row level security;
