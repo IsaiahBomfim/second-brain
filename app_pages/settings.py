@@ -1,5 +1,4 @@
-"""SETTINGS: your internship-search profile, where internship listings come from, and
-how they match your profile.
+"""SETTINGS: your internship-search profile, and where internship listings come from.
 
 Opened from the sidebar. The profile is the same form as the onboarding screen
 (webapp/profile_form.py). The sources section shows what the morning run found
@@ -12,9 +11,7 @@ from datetime import date
 import pandas as pd
 import streamlit as st
 
-from config import INTERNSHIP_LISTS, MATCH_TOP_N, USE_ADZUNA
-import matching
-import outreach
+from config import INTERNSHIP_LISTS, USE_ADZUNA
 from webapp import cards, data, profile_form
 
 cards.page_header("Settings")
@@ -78,97 +75,4 @@ with st.container(border=True, key="sources"):
                 if stats["failed"]:
                     st.warning("Couldn't read: " + ", ".join(stats["failed"][:10])
                                + ". Their listings stay as they were.")
-
-# ---------------------------------------------------------------------------
-# Matches: the free filter, then Claude's scores (matching.py)
-# ---------------------------------------------------------------------------
-
-state = st.session_state
-plan = data.match_plan()
-rows = data.matches(plan)
-todo = plan["to_score"]
-
-with st.container(border=True, key="matching"):
-    st.subheader("Your matches", anchor=False)
-    st.caption(f"A free filter keeps listings that fit your roles, locations and class year. Claude then "
-               f"scores the best {MATCH_TOP_N} from 0 to 100 with a one-line reason. Scores are saved, so "
-               "only new listings are scored, plus everything again after you change your profile."
-               + (" In demo mode the scores are made up and nothing is sent to Claude." if data.is_demo() else ""))
-
-    with st.container(horizontal=True):
-        st.metric("Pass your filter", f"{len(plan['candidates']):,}", border=True)
-        st.metric("Scored", sum(r["score"] is not None for r in rows), border=True)
-        st.metric("To score", len(todo), border=True)
-
-    notice = state.pop("match_notice", None)
-    if notice:
-        (st.success if notice[0] == "success" else st.error)(notice[1])
-
-    if not (data.profile() or {}).get("roles"):
-        st.info("Add the roles you're looking for to your profile above, then Save. Matching starts from them.")
-    elif todo:
-        tokens_in, tokens_out, dollars = plan["estimate"]
-        cost = "free (made-up scores)" if data.is_demo() else (
-            f"{matching.cost_text(dollars)} ({tokens_in:,} input + {tokens_out:,} output tokens, estimate)")
-        with st.container(horizontal=True, vertical_alignment="center"):
-            st.markdown(f"**{len(todo)} listing{'s' if len(todo) != 1 else ''} to score** with Claude: {cost}.",
-                        width="stretch")
-            go = st.button(f"Score {len(todo)}", icon=":material/auto_awesome:", key="match_score")
-        if go:
-            try:
-                with st.spinner("Scoring with Claude…" if not data.is_demo() else "Making up scores…"):
-                    stats = data.score_matches()
-                state["match_notice"] = ("success", f"Scored {stats['scored']} listing"
-                                         f"{'s' if stats['scored'] != 1 else ''}."
-                                         + (f" {stats['failed']} failed; tap Score again to retry."
-                                            if stats["failed"] else ""))
-            except Exception as exc:          # show it; nothing is lost
-                state["match_notice"] = ("error", f"Couldn't score: {exc}")
-            st.rerun()
-
-    if rows:
-        table = pd.DataFrame([{
-            "Score": r["score"], "Boost": f"+{r['boost']}" if r["boost"] else "", "Company": r["company"],
-            "Role": r["title"],
-            "Location": ", ".join(r["locations"][:2]) + (f" +{len(r['locations']) - 2}" if len(r["locations"]) > 2 else ""),
-            "People you know": outreach.people_label(r["people"]),
-            "Why": r["reason"] or "Not scored yet", "Link": r["url"],
-        } for r in rows[:MATCH_TOP_N]])
-        st.dataframe(
-            table, hide_index=True, height=360,
-            column_config={"Score": st.column_config.ProgressColumn("Score", min_value=0, max_value=100, format="%d"),
-                           "Boost": st.column_config.TextColumn("Boost", help="Extra ranking points for people you "
-                                                                "know there (warmer = more)"),
-                           "Why": st.column_config.TextColumn("Why", width="large"),
-                           "Link": st.column_config.LinkColumn("Link", display_text="Open")},
-            alt="Your best-matching internship listings, ranked by Claude's 0 to 100 score plus a boost for "
-                "people you know there, with the warmest person you know and the reason.")
-        st.caption("Ranked by score plus boost. A preview: the finder page with filters and saving comes next.")
-
-        # Reach out first: a message to the warmest person you know at that company.
-        known = [r for r in rows[:MATCH_TOP_N] if r["people"]]
-        if known:
-            st.markdown("**Reach out first**")
-            st.caption("Before applying, ask someone you know there about the team. Brewed drafts the message "
-                       "to your warmest connection there (or whoever you pick); you copy it and send it yourself.")
-            with st.container(horizontal=True, vertical_alignment="bottom"):
-                pick = st.selectbox("Listing", known, key="reach_listing",
-                                    format_func=lambda r: f"{r['company']} · {r['title']}")
-                to = st.selectbox("To", pick["people"], key=f"reach_to_{pick['id']}",
-                                  format_func=lambda p: f"{p['name']} ({p['warmth_band']}, {p['warmth']})")
-                if st.button("Draft message", icon=":material/edit_note:", key="reach_draft"):
-                    with st.spinner("Writing…"):
-                        message, by = data.draft_reach_out(pick, to["id"])
-                    state["reach_message"] = (pick["id"], to["id"], message, by)
-            saved = state.get("reach_message")
-            if saved and saved[:2] == (pick["id"], to["id"]):
-                st.code(saved[2], language=None, wrap_lines=True)
-                note = ("Written by Claude from what you know about them." if saved[3] == "claude" else
-                        "A template (demo mode doesn't use Claude)." if data.is_demo() else
-                        "A template (Claude wasn't available). Make it your own before sending.")
-                with st.container(horizontal=True, vertical_alignment="center"):
-                    st.caption(note + " Copy it with the button in the corner.", width="stretch")
-                    if to.get("linkedin_url"):
-                        st.link_button("Open LinkedIn", to["linkedin_url"], icon=":material/open_in_new:")
-    elif data.profile():
-        st.info("Nothing passes your filter yet. Try more roles or locations, or turn on remote.")
+    st.page_link("app_pages/finder.py", label="See your matches in the Finder", icon=":material/travel_explore:")

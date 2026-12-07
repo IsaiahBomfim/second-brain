@@ -7,6 +7,8 @@ Rules (from the spec):
 - Status only moves forward (applied -> assessment -> interview -> offer), except
   rejected and withdrawn, which can happen at any point.
 - No news for GHOSTED_AFTER_DAYS days -> "ghosted". A new email revives it.
+- "interested": saved from the internship finder, not applied yet. It comes before
+  "applied", so the first application email for that company + role moves it on.
 
 No Claude and no Streamlit here: triage already read the emails.
 """
@@ -18,7 +20,8 @@ from difflib import SequenceMatcher
 from config import GHOSTED_AFTER_DAYS, WAITING_DAYS
 from network import _local_date, ensure_company
 
-STATUSES = ["applied", "assessment", "interview", "offer", "rejected", "withdrawn", "ghosted"]
+STATUSES = ["interested", "applied", "assessment", "interview", "offer", "rejected", "withdrawn", "ghosted"]
+SAVED = ["interested"]                                 # saved from the finder, not applied yet
 ACTIVE = ["applied", "assessment", "interview", "offer"]
 CLOSED = ["rejected", "withdrawn", "ghosted"]
 STAGE = {s: i for i, s in enumerate(ACTIVE)}          # how far along the forward path
@@ -135,6 +138,8 @@ def record_applications(db, messages):
             }
             if role and app["role"] == UNKNOWN_ROLE:
                 change["role"] = role
+            if before == "interested" and change["status"] != "interested":
+                change["applied_date"] = app.get("applied_date") or day   # saved, now applied
             if newer and (m.get("next_step") or m.get("next_step_due") or change["status"] != before):
                 # The newest email says what's next (or that nothing is, after a status change).
                 change["next_step"] = m.get("next_step")
@@ -195,10 +200,31 @@ def add_application(db, company, role, status, applied_date, today, location=Non
 
 def set_status(db, application, status, today):
     """Change the status by hand (any direction: you know best)."""
-    db.table("applications").update({
-        "status": status, "last_update_date": today.isoformat(),
-        "furthest_status": furthest(application.get("furthest_status") or "applied", status),
-    }).eq("id", application["id"]).execute()
+    change = {"status": status, "last_update_date": today.isoformat(),
+              "furthest_status": furthest(application.get("furthest_status") or "applied", status)}
+    if status in ACTIVE and not application.get("applied_date"):
+        change["applied_date"] = today.isoformat()        # an "interested" one, now applied
+    db.table("applications").update(change).eq("id", application["id"]).execute()
+
+
+def save_listing(db, listing, today):
+    """The finder's Save: add the listing to Applications as "interested". If you already
+    have that company + role, it's linked to the listing and keeps its status.
+    Returns (application_id, created)."""
+    company_id = ensure_company(db, listing["company"])
+    app = find_application(_load(db), company_id, listing["title"])
+    link = listing.get("url") if (listing.get("url") or "").startswith("https://") else None
+    if app:
+        change = {"listing_id": listing["id"]}
+        if link and not app.get("portal_link"):
+            change["portal_link"] = link
+        db.table("applications").update(change).eq("id", app["id"]).execute()
+        return app["id"], False
+    row = {"company_id": company_id, "role": listing["title"], "status": "interested",
+           "furthest_status": "interested", "applied_date": None, "last_update_date": today.isoformat(),
+           "location": ", ".join((listing.get("locations") or [])[:3]) or None, "portal_link": link,
+           "listing_id": listing["id"]}
+    return db.table("applications").insert(row).execute().data[0]["id"], True
 
 
 def add_note(db, application, text):
@@ -213,7 +239,7 @@ def add_note(db, application, text):
 def stats(apps, today):
     """{"active": n, "interviews": n, "counted": n, "waiting": n}."""
     active = [a for a in apps if a["status"] in ACTIVE]
-    counted = [a for a in apps if a["status"] != "withdrawn"]
+    counted = [a for a in apps if a["status"] not in ("withdrawn", "interested")]
     interviews = [a for a in counted if a.get("furthest_status") in ("interview", "offer")]
     waiting_cutoff = (today - timedelta(days=WAITING_DAYS)).isoformat()
     waiting = [a for a in apps if a["status"] == "applied"

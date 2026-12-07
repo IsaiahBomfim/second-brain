@@ -1,21 +1,22 @@
 """APPLICATIONS: every job application on one board, grouped by status.
 
 The morning run fills this in from recruiting emails (see applications.py); you can
-also add one by hand, move it to another status, or add a note.
+also add one by hand, move it to another status, or add a note. Listings you Save in
+the Finder show up under Interested until you apply.
 """
 
 from datetime import date
 
 import streamlit as st
 
-from applications import ACTIVE, CLOSED, STATUSES, stats
+from applications import ACTIVE, CLOSED, SAVED, STATUSES, stats
 from config import GHOSTED_AFTER_DAYS, WAITING_DAYS
 from webapp import cards, data
 from webapp.empty import empty_state
 
 
 LABELS = {s: s.title() for s in STATUSES}
-ICONS = {"applied": ":material/send:", "assessment": ":material/quiz:",
+ICONS = {"interested": ":material/bookmark:", "applied": ":material/send:", "assessment": ":material/quiz:",
          "interview": ":material/record_voice_over:", "offer": ":material/celebration:",
          "rejected": ":material/block:", "withdrawn": ":material/undo:",
          "ghosted": ":material/visibility_off:"}
@@ -29,6 +30,9 @@ if state.get("app_toast"):
 apps = data.applications()
 companies_by_id = data.companies_by_id()
 notes_by_app = data.application_notes()
+# Interested ones came from a Finder listing, which may have a deadline.
+deadlines = ({r["id"]: r.get("deadline") for r in data.listings()}
+             if any(a["status"] in SAVED for a in apps) else {})
 for a in apps:
     a["company_name"] = (companies_by_id.get(a["company_id"]) or {}).get("name") or "Unknown company"
 
@@ -41,7 +45,7 @@ def add_dialog():
         company = st.text_input("Company", placeholder="e.g. Fidelity")
         role = st.text_input("Role", placeholder="e.g. Data Analyst Intern")
         with st.container(horizontal=True):
-            status = st.selectbox("Status", ACTIVE + CLOSED, format_func=LABELS.get)
+            status = st.selectbox("Status", ACTIVE + CLOSED + SAVED, format_func=LABELS.get)
             applied = st.date_input("Applied", value=today, max_value=today, format="MM/DD/YYYY")
         location = st.text_input("Location (optional)", placeholder="e.g. Boston, MA")
         with st.container(horizontal=True):
@@ -130,8 +134,13 @@ def app_card(a):
     with st.container(border=True, gap="xsmall"):
         st.markdown(f"**{cards.safe(a['company_name'])}**")
         st.caption(" · ".join(cards.safe(x) for x in (a["role"], a.get("location")) if x))
-        applied = short(a["applied_date"]) if a.get("applied_date") else "?"
-        st.caption(f"Applied {applied} · updated {cards.days_ago(a.get('last_update_date'), today)}")
+        if a["status"] in SAVED:
+            due = deadlines.get(a.get("listing_id"))
+            st.caption(f"Saved {cards.days_ago(a.get('last_update_date'), today)}"
+                       + (f" · apply by {short(due)}" if due else "") + " · not applied yet")
+        else:
+            applied = short(a["applied_date"]) if a.get("applied_date") else "?"
+            st.caption(f"Applied {applied} · updated {cards.days_ago(a.get('last_update_date'), today)}")
         if a["status"] in ACTIVE and (a.get("next_step") or a.get("next_step_due")):
             step = cards.safe(a.get("next_step") or "Next step")
             due = a.get("next_step_due")
@@ -162,7 +171,16 @@ def app_card(a):
                 st.link_button("Portal", a["portal_link"], icon=":material/open_in_new:", type="tertiary")
 
 
-# Active statuses side by side; closed ones tucked into expanders below.
+# Saved from the Finder (not applied yet) first, then the active statuses side by side;
+# closed ones tucked into expanders below.
+interested = [a for a in shown if a["status"] in SAVED]
+if interested:
+    with st.expander(f"Interested ({len(interested)})", icon=ICONS["interested"], expanded=True):
+        st.caption("Saved from the Finder. Move one to Applied once you've applied (or it moves by "
+                   "itself when the application email arrives).")
+        with st.grid(2, gap="small", min_column_width=260):
+            for a in interested:
+                app_card(a)
 if shown:
     for col, status in zip(st.columns(len(ACTIVE), gap="small"), ACTIVE):
         group = [a for a in shown if a["status"] == status]

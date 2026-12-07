@@ -49,6 +49,8 @@ pages = [
     st.Page("app_pages/job_applications.py", title="Applications", icon=":material/work:",
             url_path="applications",
             help="Every job application by status, with next steps and stats."),
+    st.Page("app_pages/finder.py", title="Finder", icon=":material/travel_explore:",
+            help="Internships that fit your profile, ranked, with the people you know there."),
     st.Page("app_pages/people.py", title="People", icon=":material/group:",
             help="Everyone you're in touch with: search, filter, and see who's going cold."),
     st.Page("app_pages/log_chat.py", title="Log a chat", icon=":material/forum:",

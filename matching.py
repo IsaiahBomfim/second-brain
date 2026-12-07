@@ -17,11 +17,11 @@ edit your profile) shows the estimated cost and waits for your OK.
 import hashlib
 import json
 import re
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import db as dbmod
-from config import (MATCH_AUTO_MAX, MATCH_BATCH_SIZE, MATCH_MODEL, MATCH_TOP_N, PRICE_INPUT_PER_M,
-                    PRICE_OUTPUT_PER_M)
+from config import (BRIEFING_MATCH_MIN_SCORE, BRIEFING_MATCH_NEW_DAYS, BRIEFING_MATCHES_MAX, MATCH_AUTO_MAX,
+                    MATCH_BATCH_SIZE, MATCH_MODEL, MATCH_TOP_N, PRICE_INPUT_PER_M, PRICE_OUTPUT_PER_M)
 import outreach
 from listings import same_company
 from warmth import score_people
@@ -200,12 +200,13 @@ def _current(word):
     return _CURRENT[key[:-1] if key.endswith("s") else key]
 
 
-def class_years(text, today, title=""):
+def class_years(text, today, title="", strict=False):
     """Which students a post is open to, as a set of years_left values, or None when it
     doesn't say. Also True if it's only for graduate students (PhD, master's).
 
     Lenient on purpose (the filter should only drop clear mismatches): "juniors" counts
-    current and rising juniors; "rising juniors and seniors" means rising seniors too."""
+    current and rising juniors; "rising juniors and seniors" means rising seniors too.
+    strict=True reads a plain "juniors" as current juniors only (for the eligibility tag)."""
     text = re.sub(r"(?i)\b(first|second|third|fourth)-\s+(and|or|&)\s+", r"\1-year \2 ", text or "")
     found = set()
     if _OPEN.search(text):
@@ -225,7 +226,7 @@ def class_years(text, today, title=""):
         if re.match(r"\s*(standing\s+)?(or|and)\s+(above|higher|up)", after):
             found |= set(range(0, cur + 1))
         else:
-            found |= {cur, cur + 1}
+            found |= {cur} if strict else {cur, cur + 1}
     for m in re.finditer(r"(?i)(class of|graduat\w*|grad(uation)? date)[^.;]{0,45}", text):
         for y in re.findall(r"\b(20\d\d)\b", m.group(0)):
             found.add(int(y) - summer_year(today))
@@ -234,6 +235,22 @@ def class_years(text, today, title=""):
     grad_only = ((bool(_GRAD_ONLY.search(text)) or bool(re.search(r"(?i)\b(graduate|phd|ph\.d|master'?s|mba)\b", title)))
                  and not _UNDERGRAD.search(text + " " + title) and not found)
     return (found or None), grad_only
+
+
+ELIGIBILITY = ["Sophomore-friendly", "Junior+", "New grad", "Grad students", "Unclear"]
+
+
+def eligibility(listing, today):
+    """A tag for who a listing is open to. Sophomore-friendly: current freshmen or
+    sophomores can apply (rising sophomores or juniors next summer)."""
+    if listing.get("level") == "entry":
+        return "New grad"
+    allowed, grad_only = class_years(listing.get("description") or "", today, listing.get("title") or "", strict=True)
+    if grad_only:
+        return "Grad students"
+    if allowed is None:
+        return "Unclear"
+    return "Sophomore-friendly" if allowed & {2, 3} else "Junior+"
 
 
 def year_fit(listing, left, today):
@@ -456,7 +473,7 @@ def plan(listings, scores, profile, today, companies=(), network=None):
     candidates = prefilter(listings, profile, today, companies, network)
     top = candidates[:MATCH_TOP_N]
     to_score = [c["listing"] for c in top if (scores.get(c["listing"]["id"]) or {}).get("profile_hash") != h]
-    return {"hash": h, "candidates": candidates, "top": top, "to_score": to_score,
+    return {"hash": h, "today": today, "candidates": candidates, "top": top, "to_score": to_score,
             "estimate": estimate(to_score, profile, today), "auto": len(to_score) <= MATCH_AUTO_MAX}
 
 
@@ -472,7 +489,8 @@ def ranked(plan_, scores):
         out.append({**c["listing"], "points": c["points"], "why": c["why"], "score": score,
                     "reason": s["reason"] if current else None, "boost": c.get("boost", 0),
                     "people": [outreach.brief(p) for p in c.get("people", [])],
-                    "rank": score + c.get("boost", 0) if score is not None else None})
+                    "rank": score + c.get("boost", 0) if score is not None else None,
+                    "eligibility": eligibility(c["listing"], plan_.get("today") or date.today())})
     out.sort(key=lambda r: (r["rank"] is None, -(r["rank"] or 0), -r["points"]))
     return out
 
@@ -518,3 +536,36 @@ def daily(db, profile, today, client, log=print):
             "`python main.py --match`.")
         return {"candidates": len(p["candidates"]), "scored": 0, "failed": 0, "waiting": len(p["to_score"])}
     return score(db, profile, today, claude_scorer(client), log=log)
+
+
+# ---------------------------------------------------------------------------
+# The briefing's TOP MATCHES
+# ---------------------------------------------------------------------------
+
+def pick_for_briefing(rows, actions, announced, today):
+    """At most BRIEFING_MATCHES_MAX strong new matches (rows from ranked(), best first),
+    as small dicts for the briefing (and to remember they were announced)."""
+    since = (today - timedelta(days=BRIEFING_MATCH_NEW_DAYS - 1)).isoformat()
+    picks = []
+    for r in rows:
+        if (r["score"] is None or r["score"] < BRIEFING_MATCH_MIN_SCORE or (r.get("first_seen") or "") < since
+                or r["id"] in actions or r["id"] in announced):
+            continue
+        who = r["people"][0] if r["people"] else None
+        picks.append({"id": r["id"], "company": r["company"], "title": r["title"],
+                      "location": " / ".join((r.get("locations") or [])[:2]) or None, "score": r["score"],
+                      "reason": r["reason"], "deadline": r.get("deadline"),
+                      "person": f"{who['name']} ({who['warmth_band']})" if who else None,
+                      "people": len(r["people"])})
+        if len(picks) == BRIEFING_MATCHES_MAX:
+            break
+    return picks
+
+
+def briefing_matches(db, profile, today):
+    """The morning run's TOP MATCHES, from what's saved (listings, scores, your network)."""
+    scores = {s["listing_id"]: s for s in dbmod.load_listing_scores(db)}
+    p = plan(dbmod.load_listings(db), scores, profile, today, dbmod.load_companies(db), network_index(db, today))
+    actions = {a["listing_id"] for a in dbmod.load_listing_actions(db)}
+    announced = dbmod.announced_listing_ids(db, (today - timedelta(days=30)).isoformat(), today.isoformat())
+    return pick_for_briefing(ranked(p, scores), actions, announced, today)

@@ -497,3 +497,32 @@ def draft_reach_out(listing, person_id):
         return outreach.draft(key, person, listing, profile(), last, today()), "claude"
     except Exception:            # noqa: BLE001 - the template is good enough
         return outreach.fallback(person, listing, profile()), "template"
+
+
+# ---------------------------------------------------------------------------
+# Internship finder: Save and Dismiss
+# ---------------------------------------------------------------------------
+
+@_cached()
+def listing_actions():
+    """{listing_id: {"status": "saved" | "dismissed", "application_id"}}."""
+    return {a["listing_id"]: a for a in dbmod.load_listing_actions(client())}
+
+
+def save_listing(listing):
+    """Add a listing to Applications as "interested". Returns (application_id, created)."""
+    app_id, created = apps.save_listing(client(), listing, today())
+    dbmod.set_listing_action(client(), listing["id"], "saved", app_id)
+    refresh()
+    return app_id, created
+
+
+def dismiss_listing(listing_id):
+    dbmod.set_listing_action(client(), listing_id, "dismissed")
+    refresh()
+
+
+def restore_listing(listing_id):
+    """Undo a dismiss (a saved listing stays in Applications)."""
+    dbmod.clear_listing_action(client(), listing_id)
+    refresh()

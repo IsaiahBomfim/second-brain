@@ -331,6 +331,26 @@ create table if not exists listing_scores (
 );
 alter table listing_scores enable row level security;
 
+-- What you did with a listing on the Finder page: saved it (it's in Applications as
+-- "interested") or dismissed it (hidden).
+create table if not exists listing_actions (
+    listing_id     bigint primary key references listings (id) on delete cascade,
+    status         text not null check (status in ('saved', 'dismissed')),
+    application_id bigint references applications (id) on delete set null,
+    updated_at     timestamptz not null default now()
+);
+alter table listing_actions enable row level security;
+
+-- Applications can be "interested" (saved from the finder, not applied yet), and know
+-- which listing they came from.
+alter table applications drop constraint if exists applications_status_check;
+alter table applications add constraint applications_status_check check (status in
+    ('interested', 'applied', 'assessment', 'interview', 'offer', 'rejected', 'withdrawn', 'ghosted'));
+alter table applications add column if not exists listing_id bigint references listings (id) on delete set null;
+
+-- The briefing's top matches, so a listing is only announced once.
+alter table briefings add column if not exists matches jsonb not null default '[]';
+
 -- ============================================================================
 -- Security
 -- ============================================================================

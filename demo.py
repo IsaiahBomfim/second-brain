@@ -37,7 +37,7 @@ DEFAULTS = {
                "email": None, "company_id": None, "role": None, "last_contact_date": None},
     "companies": {"is_target": False, "industry": None},
     "applications": {"status": "applied", "furthest_status": "applied", "source_message_ids": [],
-                     "location": None, "next_step": None, "next_step_due": None, "portal_link": None},
+                     "location": None, "next_step": None, "next_step_due": None, "portal_link": None, "listing_id": None},
     "notes": {"person_id": None, "company_id": None, "application_id": None},
     "interactions": {"person_id": None, "company_id": None, "summary": None, "source_message_id": None},
     "briefings": {"emailed": False, "reconnect": []},
@@ -517,6 +517,22 @@ def build(today, people=150):
 
     t["listings"], t["job_boards"] = _listings(today, companies, ids)
     t["listing_scores"] = _scores(today, t["listings"], student_profile.clean(t["profiles"][0]), companies)
+    t["listing_actions"] = _actions(today, t, ids)
+
+    # The briefing's TOP MATCHES (strong new listings), like the morning run adds them.
+    import matching
+    import outreach
+    from warmth import score_people
+    profile = student_profile.clean(t["profiles"][0])
+    network = outreach.index_people(score_people(copy.deepcopy(t["people"]), t["interactions"], today), companies)
+    scores = {s["listing_id"]: s for s in t["listing_scores"]}
+    plan = matching.plan(t["listings"], scores, profile, today, companies, network)
+    picks = matching.pick_for_briefing(matching.ranked(plan, scores), {a["listing_id"] for a in t["listing_actions"]},
+                                       set(), today)
+    if picks:
+        subject, text = briefing.build_briefing(open_tasks, recent, today, reconnect=reconnect,
+                                                applications=changes, matches=picks)
+        t["briefings"][-1].update(subject=subject, text=text, matches=picks)
     return t
 
 
@@ -642,6 +658,23 @@ def _scores(today, listings, profile, companies):
     found, _ = matching.demo_scorer(profile, older, today)
     return [{"listing_id": s["id"], "profile_hash": p["hash"], "score": s["score"], "reason": s["reason"],
              "model": "demo", "scored_at": _stamp(today - timedelta(days=1), 8)} for s in found]
+
+
+def _actions(today, t, ids):
+    """One saved listing (it's in Applications as "interested") and one dismissed one."""
+    by_title = {(r["company"], r["title"]): r for r in t["listings"]}
+    saved = by_title[("Bluefin Health", "Health Data Analyst Intern")]
+    dismissed = by_title[("Foxglove Commerce", "Growth Analyst Intern")]
+    company_id = saved["company_id"]
+    app = {"id": next(ids), "company_id": company_id, "role": saved["title"], "location": "Remote",
+           "status": "interested", "furthest_status": "interested", "applied_date": None,
+           "last_update_date": _iso(today - timedelta(days=3)), "next_step": None, "next_step_due": None,
+           "portal_link": None, "source_message_ids": [], "listing_id": saved["id"],
+           "created_at": _stamp(today - timedelta(days=3))}
+    t["applications"].append(app)
+    when = _stamp(today - timedelta(days=3))
+    return [{"listing_id": saved["id"], "status": "saved", "application_id": app["id"], "updated_at": when},
+            {"listing_id": dismissed["id"], "status": "dismissed", "application_id": None, "updated_at": when}]
 
 
 def _listings(today, companies, ids):

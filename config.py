@@ -142,6 +142,12 @@ MATCH_AUTO_MAX = 15
 # warmest connection there (at least 1), +1 for each other warm or hot one, up to this.
 # (Claude's scores are 0-100, so 12 is enough to lift a listing past similar ones.)
 NETWORK_BOOST_MAX = 12
+# The briefing's TOP MATCHES: at most this many, only listings that are new (first seen
+# in the last BRIEFING_MATCH_NEW_DAYS days), scored at least BRIEFING_MATCH_MIN_SCORE,
+# not saved or dismissed, and not in an earlier briefing. No strong new ones, no section.
+BRIEFING_MATCHES_MAX = 3
+BRIEFING_MATCH_MIN_SCORE = 80
+BRIEFING_MATCH_NEW_DAYS = 2
 # "Send thank-you to <Name>": due this many days after the chat (high priority).
 THANK_YOU_DUE_DAYS = 1
 # "Follow up with <Name>": due this many days after the chat (4 weeks).

@@ -367,7 +367,7 @@ def load_interactions(db):
 
 
 APPLICATION_COLUMNS = ("id, company_id, role, location, status, applied_date, last_update_date, "
-                       "next_step, next_step_due, portal_link, furthest_status")
+                       "next_step, next_step_due, portal_link, furthest_status, listing_id")
 
 
 def load_applications(db):
@@ -418,16 +418,25 @@ def insert_interactions(db, rows):
         db.table("interactions").insert(rows[start:start + 500]).execute()
 
 
-def save_briefing(db, day, subject, text, emailed, reconnect=()):
+def save_briefing(db, day, subject, text, emailed, reconnect=(), matches=()):
     """One row per day; running again the same day replaces it.
 
     reconnect: the going-cold list (names, companies, check-in lines) for the app.
+    matches: the TOP MATCHES listings (so they aren't announced again).
     """
     db.table("briefings").upsert(
         {"date": day, "subject": subject, "text": text, "emailed": emailed,
-         "reconnect": list(reconnect)},
+         "reconnect": list(reconnect), "matches": list(matches)},
         on_conflict="date",
     ).execute()
+
+
+def announced_listing_ids(db, since, before):
+    """Listings already in a briefing between these dates (not counting `before`, today,
+    so re-running today's briefing can show them again)."""
+    rows = (db.table("briefings").select("date, matches").gte("date", since).lt("date", before)
+            .execute().data)
+    return {m["id"] for r in rows for m in (r.get("matches") or []) if m.get("id")}
 
 
 # ---------------------------------------------------------------------------
@@ -543,3 +552,18 @@ def load_listing_scores(db):
 def save_listing_scores(db, rows, batch=200):
     for i in range(0, len(rows), batch):
         db.table("listing_scores").upsert(rows[i:i + batch], on_conflict="listing_id").execute()
+
+
+def load_listing_actions(db):
+    return _all_rows(lambda: db.table("listing_actions").select("*").order("listing_id"))
+
+
+def set_listing_action(db, listing_id, status, application_id=None):
+    db.table("listing_actions").upsert({"listing_id": listing_id, "status": status,
+                                        "application_id": application_id,
+                                        "updated_at": datetime.now(timezone.utc).isoformat()},
+                                       on_conflict="listing_id").execute()
+
+
+def clear_listing_action(db, listing_id):
+    db.table("listing_actions").delete().eq("listing_id", listing_id).execute()

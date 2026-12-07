@@ -242,10 +242,12 @@ def morning_run(args, today):
     except Exception as exc:     # noqa: BLE001 - the finder is a nice-to-have
         print(f"Listings skipped today: {type(exc).__name__}: {exc}")
     step("Matching internships")
+    top_matches = []
     try:
         profile = my_profile(db)
         if profile:
             matching.daily(db, profile, today, anthropic.Anthropic())
+            top_matches = matching.briefing_matches(db, profile, today)
     except Exception as exc:     # noqa: BLE001
         print(f"Matching skipped today: {type(exc).__name__}: {exc}")
 
@@ -254,9 +256,10 @@ def morning_run(args, today):
     reconnect = reconnect_list(db, today)
     open_tasks = load_open_tasks(db)
     subject, body = build_briefing(open_tasks, recent_messages(db), today,
-                                   failed=failed, reconnect=reconnect, applications=app_changes)
+                                   failed=failed, reconnect=reconnect, applications=app_changes,
+                                   matches=top_matches)
     push = notify.build_push(open_tasks, today, reconnect=reconnect, applications=app_changes,
-                             failed=failed)
+                             failed=failed, matches=len(top_matches))
 
     # 4. Deliver it: email (if EMAIL_BRIEFING is on) and a phone push.
     emailed = False
@@ -270,7 +273,8 @@ def morning_run(args, today):
     else:
         print("\nEmail briefing is off (EMAIL_BRIEFING in config.py); it's on the app's Today page.")
     step("Saving the briefing")
-    save_briefing(db, today.isoformat(), subject, body, emailed=emailed, reconnect=reconnect)
+    save_briefing(db, today.isoformat(), subject, body, emailed=emailed, reconnect=reconnect,
+                  matches=top_matches)
 
     step("Phone push")
     if push is None:

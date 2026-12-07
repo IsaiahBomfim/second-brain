@@ -70,11 +70,12 @@ def _due(task):
     return date.fromisoformat(task["due"]) if task.get("due") else None
 
 
-def build_push(tasks, today, reconnect=(), applications=(), failed=0):
+def build_push(tasks, today, reconnect=(), applications=(), failed=0, matches=0):
     """(title, message, priority) for the morning push, or None if nothing needs you.
 
     Sent only if something is due or overdue, an event is today, an application
-    changed, or someone is going cold. Overdue high-priority tasks make it a
+    changed, someone is going cold, or there are strong new internship matches (just
+    the count: names and counts only). Overdue high-priority tasks make it a
     high-priority push."""
     tasks = [t for t in tasks
              if not t.get("snoozed_until") or date.fromisoformat(t["snoozed_until"]) <= today]
@@ -85,7 +86,7 @@ def build_push(tasks, today, reconnect=(), applications=(), failed=0):
                     key=lambda t: (t["due"], t.get("event_time") or "99:99"))
     events_today = [t for t in events if _due(t) == today]
 
-    if not (due or events_today or applications or reconnect):
+    if not (due or events_today or applications or reconnect or matches):
         return None
 
     parts = []
@@ -101,6 +102,8 @@ def build_push(tasks, today, reconnect=(), applications=(), failed=0):
         parts.append(f"+{len(changes) - MAX_APP_CHANGES} more application updates")
     if reconnect:
         parts.append(f"{len(reconnect)} to reconnect")
+    if matches:
+        parts.append(f"{matches} new internship match{'es' if matches != 1 else ''}")
     if failed:
         parts.append(f"⚠ {failed} email{'s' if failed != 1 else ''} not triaged")
 

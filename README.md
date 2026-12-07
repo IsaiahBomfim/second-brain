@@ -46,6 +46,7 @@ Gmail search queries ──> gmail_source.py ──> skip already-seen (db.py)
 | `listings.py` | Internship listings: company job boards, community lists on GitHub, optional Adzuna; merging and closing |
 | `matching.py` | Which listings fit your profile: a free filter, then Claude's 0-100 scores (saved, rescored only when needed) |
 | `outreach.py` | People you know at each listing's company, their ranking boost, and the "Reach out first" message |
+| `app_pages/finder.py` | The Finder page: ranked internship matches, filters, Save / Dismiss |
 | `webapp/welcome.py`, `webapp/empty.py` | The first-login welcome screen, and what each page shows before it has data |
 
 ## Setup (in this order)
@@ -170,7 +171,8 @@ email text at all.
 A private Streamlit app (`app.py` + `app_pages/`) is your home base: Today's tasks with
 ✅ Done / ⏰ Snooze / ↗ Open buttons, the latest briefing, and who to reconnect with;
 a **Calendar** of due dates, events and application deadlines; **Applications**, a board
-of every job application by status (add one, change status, add notes); **People**, with a
+of every job application by status (add one, change status, add notes); **Finder**,
+internships ranked for you (see below); **People**, with a
 page per person (notes, timeline, open tasks, check-in line, and buttons to set
 importance, add a note or log contact); and **Log a chat**, a quick form for coffee
 chats, calls and events that creates a thank-you task (with a message Claude writes
@@ -273,6 +275,10 @@ morning run keeps one row per company + role:
 - Assessments and interviews become tasks, linked to the application.
 - No news for 30 days → Ghosted (a new email brings it back).
 - Changes show up in the briefing ("Fidelity · Data Analyst Intern → Interview").
+- **Interested** is for listings you saved in the Finder but haven't applied to. They
+  sit in their own section above the board (with the listing's deadline), aren't
+  counted in your stats and never go ghosted. Move one to Applied when you apply and
+  the applied date is set to that day.
 
 To fill the board with past applications, run the backfill once. It prints how many
 emails it found and the estimated Claude cost, and only runs if you type `y`.
@@ -346,7 +352,7 @@ Scores are saved with a fingerprint of your profile, so each listing is scored o
 Editing your profile (roles, locations, skills, experience...) makes them stale and
 they're scored again. The morning run scores up to `MATCH_AUTO_MAX` (15) new listings
 by itself. Anything bigger, like the first run or a rescore after a profile change,
-waits for you: **Settings** shows how many are waiting with the estimated cost and a
+waits for you: the **Finder** shows how many are waiting with the estimated cost and a
 **Score** button, or run `python main.py --match`, which asks before sending anything.
 **Re-run `schema.sql`** to add the `listing_scores` table. In demo mode the scores are
 made up and nothing is sent to Claude.
@@ -361,13 +367,36 @@ for each other warm or hot one, up to `NETWORK_BOOST_MAX` (12). So a hot contact
 listing past similar ones, but a much better fit still wins. The boost also helps those
 listings reach Claude's top 50.
 
-**Reach out first** (under the matches in Settings): pick a listing where you know
-someone and **Draft message**. Brewed writes a short note to your warmest connection
+**Reach out first** (on a Finder card where you know someone): **Draft message**. Brewed writes a short note to your warmest connection
 there (or whoever you pick) asking for a few minutes about the team. Claude
 (`CHAT_MODEL`) writes it from their role, how warm you are and a summary of your last
 conversation, and never invents shared history. Without a key, or in demo mode, it's a
 simple template. Brewed never sends it: copy it and send it yourself (there's a button
 to open their LinkedIn when it's known).
+
+### Internship finder: the Finder page
+
+**Finder** in the top bar lists your matches best first (Claude's score plus the
+network boost). Each card has the role, company, locations, deadline (red within a
+week), the score and Claude's one-line reason, who it's open to, the company's
+industry, and the people you know there.
+
+- **Who it's open to**: *Sophomore-friendly* (current freshmen or sophomores can
+  apply: "rising juniors", "Class of 2029", sophomore programs),
+  *Junior+*, *New grad*, *Grad students*, or *Unclear* when the post doesn't say.
+- **Filters**: role, industry, location (a city also matches the rest of its state),
+  who it's open to, and "only where I know someone", plus a search box.
+- **Save** adds it to Applications as **Interested** (or links it to the application
+  you already have for that company and role). **Dismiss** hides it. The Saved and
+  Dismissed views show them again, and **Restore** brings a dismissed one back.
+
+**In the briefing.** When there are strong new matches (score 80 or more, found in the
+last 2 days, not saved or dismissed), the briefing gets a **TOP MATCHES** section with
+up to 3, and the phone push says how many (just the count). A match is only announced
+once. Tune it with `BRIEFING_MATCHES_MAX`, `BRIEFING_MATCH_MIN_SCORE` and
+`BRIEFING_MATCH_NEW_DAYS` in `config.py`. **Re-run `schema.sql`** to add the
+`listing_actions` table, the Interested status, and the columns that link applications
+and briefings to listings.
 
 ### Keeping connections warm
 

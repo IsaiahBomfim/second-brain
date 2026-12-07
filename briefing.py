@@ -80,7 +80,25 @@ _SUBJECT_RANK = {"offer": 0, "interview": 1, "assessment": 2, "rejected": 3, "ap
                  "withdrawn": 5, "ghosted": 6}
 
 
-def build_briefing(tasks, recent, today, failed=0, reconnect=(), applications=()):
+def match_lines(m, today):
+    """One TOP MATCHES entry: '• Data Analyst Intern · Northwind (Boston, MA) · 92' plus
+    Claude's reason and who you know there / the deadline."""
+    where = f" ({m['location']})" if m.get("location") else ""
+    lines = [f"• {m['title']} · {m['company']}{where} · {m['score']}"]
+    if m.get("reason"):
+        lines.append(f"  {m['reason']}")
+    extra = []
+    if m.get("person"):
+        more = f" +{m['people'] - 1}" if (m.get("people") or 0) > 1 else ""
+        extra.append(f"You know {m['person']}{more}")
+    if m.get("deadline"):
+        extra.append(f"apply by {fmt_day(date.fromisoformat(m['deadline']))}")
+    if extra:
+        lines.append(f"  {' · '.join(extra)}")
+    return lines
+
+
+def build_briefing(tasks, recent, today, failed=0, reconnect=(), applications=(), matches=()):
     """Return (subject, body).
 
     tasks:     open task rows from the database
@@ -90,6 +108,7 @@ def build_briefing(tasks, recent, today, failed=0, reconnect=(), applications=()
     reconnect: people going cold (filled in by stage 6)
     applications: application changes from this run (applications.record_applications
                   and mark_ghosted): {"company", "role", "from", "to"}
+    matches:   strong new internship matches (matching.briefing_matches), at most 3
     """
     week_end = today + timedelta(days=7)
     # Snoozed tasks stay out of the briefing until their snooze date.
@@ -131,6 +150,13 @@ def build_briefing(tasks, recent, today, failed=0, reconnect=(), applications=()
         out.append(f"APPLICATIONS ({len(applications)})")
         for c in sorted(applications, key=lambda c: (c["from"] is None, _SUBJECT_RANK.get(c["to"], 9))):
             out.append(f"• {application_line(c)}")
+        out.append("")
+
+    # 3b. Strong new internship matches (only when there are some).
+    if matches:
+        out.append(f"TOP MATCHES ({len(matches)})")
+        for m in matches:
+            out += match_lines(m, today)
         out.append("")
 
     # 4. People to reconnect with (stage 6 fills this in).
