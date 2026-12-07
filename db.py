@@ -431,6 +431,51 @@ def save_briefing(db, day, subject, text, emailed, reconnect=(), matches=()):
     ).execute()
 
 
+# One briefing per day, however many times the workflow is started (two crons, the
+# cron-job.org backup, a delayed run, a manual click). A run claims the day before doing
+# anything; a second run finds the claim and stops. See main.py's morning_run.
+CLAIM_STALE_MINUTES = 20      # a run that claimed but never sent (crashed, timed out)
+
+
+def claim_briefing(db, day, run, now=None):
+    """Claim today's briefing for this run. Returns "claimed" (go ahead), "sent" (already
+    sent today), "busy" (another run is on it right now) or "no table" (schema.sql's
+    briefing_sends table is missing: go ahead, but nothing stops a second send)."""
+    now = now or datetime.now(timezone.utc)
+    try:
+        db.table("briefing_sends").insert({"date": day, "run": run}).execute()
+        return "claimed"
+    except Exception as exc:                      # noqa: BLE001 - sorted out below
+        code = getattr(exc, "code", None)
+        if code in ("PGRST205", "42P01"):         # the table doesn't exist yet
+            return "no table"
+        if code != "23505":                       # anything but "already claimed"
+            raise
+    row = db.table("briefing_sends").select("*").eq("date", day).execute().data[0]
+    if row.get("sent_at"):
+        return "sent"
+    started = datetime.fromisoformat(row["started_at"].replace("Z", "+00:00"))
+    if now - started < timedelta(minutes=CLAIM_STALE_MINUTES):
+        return "busy"
+    # The run that claimed it died without sending: take over. The match on started_at
+    # means only one of two runs taking over at the same moment wins.
+    taken = (db.table("briefing_sends").update({"started_at": now.isoformat(), "run": run})
+             .eq("date", day).eq("started_at", row["started_at"]).is_("sent_at", "null")
+             .execute().data)
+    return "claimed" if taken else "busy"
+
+
+def mark_briefing_sent(db, day):
+    """The briefing went out: no other run may send one today."""
+    db.table("briefing_sends").update({"sent_at": datetime.now(timezone.utc).isoformat()}) \
+        .eq("date", day).execute()
+
+
+def release_briefing(db, day):
+    """This run failed before sending: let a later run (the next cron or the backup) try."""
+    db.table("briefing_sends").delete().eq("date", day).is_("sent_at", "null").execute()
+
+
 def announced_listing_ids(db, since, before):
     """Listings already in a briefing between these dates (not counting `before`, today,
     so re-running today's briefing can show them again)."""

@@ -1,6 +1,7 @@
 """Entry point: fetch -> skip already-seen emails -> triage -> save -> people -> briefing.
 
     python main.py               # the real thing: saves to Supabase and emails you
+                                 # (once per day: a second run the same day stops early)
     python main.py --dry-run     # same, but prints the briefing instead of emailing it
     python main.py --days 7      # look back 7 days instead of the configured window
     python main.py --verbose     # also print Claude's triage JSON
@@ -39,7 +40,8 @@ from config import (
     RAW_TEXT_KEEP_DAYS, SOURCES, TIMEZONE, TRIAGE_BATCH_SIZE,
 )
 from db import (
-    APPLICATION_MESSAGE_FIELDS, application_checked_ids, clear_old_raw_text, existing_gmail_ids, get_db,
+    APPLICATION_MESSAGE_FIELDS, application_checked_ids, claim_briefing, clear_old_raw_text,
+    existing_gmail_ids, get_db, mark_briefing_sent, release_briefing,
     link_tasks_to_applications, load_companies, load_listing_scores, load_listings, load_open_tasks,
     load_profile, mark_nudged, recent_messages, save_briefing,
     save_messages, save_tasks, update_application_fields,
@@ -170,9 +172,48 @@ def _tell_github(key, value):
             f.write(f"{key}={value}\n")
 
 
+def _run_label():
+    """Which run this is, saved with the day's claim: the GitHub run's link, or "local"."""
+    server, repo, run = (os.environ.get(k) for k in ("GITHUB_SERVER_URL", "GITHUB_REPOSITORY", "GITHUB_RUN_ID"))
+    event = os.environ.get("GITHUB_EVENT_NAME") or "local"
+    return f"{event}: {server}/{repo}/actions/runs/{run}" if run else event
+
+
 def morning_run(args, today):
+    """The daily run, at most one real briefing per day. The workflow starts several
+    times a day on purpose (two crons, the cron-job.org backup); the first run claims the
+    day in Supabase and the others stop here, before Gmail or Claude. Dry runs don't
+    claim anything (they don't send)."""
     step("Connecting to Supabase")
     db = get_db()
+    day = today.isoformat()
+    claim = None
+    if not args.dry_run:
+        step("Checking today's briefing")
+        claim = claim_briefing(db, day, _run_label())
+        if claim == "sent":
+            print(f"Today's briefing ({day}) was already sent by an earlier run. Nothing to do.")
+            return
+        if claim == "busy":
+            print(f"Another run is sending today's briefing ({day}) right now. Nothing to do.")
+            return
+        if claim == "no table":
+            print("WARNING: the briefing_sends table is missing, so nothing stops a second "
+                  "briefing today. Re-run schema.sql in Supabase.")
+    delivered = {"done": False, "claim": claim}
+    try:
+        _morning_run(args, today, db, delivered)
+    except BaseException:
+        if claim == "claimed" and not delivered["done"]:
+            try:
+                release_briefing(db, day)          # a later run today can try again
+                print("Released today's claim, so the next run can retry.")
+            except Exception as exc:               # noqa: BLE001 - the claim expires anyway
+                print(f"Couldn't release today's claim ({exc}); it expires in 20 minutes.")
+        raise
+
+
+def _morning_run(args, today, db, delivered):
     step("Gmail login")
     service = get_gmail_service()
 
@@ -272,6 +313,11 @@ def morning_run(args, today):
         print(f"\nBriefing emailed: {subject}")
     else:
         print("\nEmail briefing is off (EMAIL_BRIEFING in config.py); it's on the app's Today page.")
+    if not args.dry_run:
+        delivered["done"] = True                   # from here on, a failure never re-sends
+        if delivered["claim"] == "claimed":
+            step("Recording that today's briefing was sent")
+            mark_briefing_sent(db, today.isoformat())
     step("Saving the briefing")
     save_briefing(db, today.isoformat(), subject, body, emailed=emailed, reconnect=reconnect,
                   matches=top_matches)

@@ -394,3 +394,18 @@ create table if not exists errors (
     demo       boolean not null default false -- true if it happened in demo mode
 );
 alter table errors enable row level security;
+
+-- ============================================================================
+-- One briefing per day
+-- ============================================================================
+
+-- The morning workflow can start more than once a day (two crons for daylight saving,
+-- the cron-job.org backup, a late GitHub run). Each run claims the day here first; a
+-- second run finds the claim and stops before reading Gmail or calling Claude.
+create table if not exists briefing_sends (
+    date       date primary key,                  -- the briefing's day (Eastern)
+    started_at timestamptz not null default now(),
+    sent_at    timestamptz,                       -- set once it's emailed; null = in progress
+    run        text                               -- which run claimed it (a GitHub run link)
+);
+alter table briefing_sends enable row level security;

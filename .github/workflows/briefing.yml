@@ -1,16 +1,23 @@
-# Runs Brewed every morning at 6:30am Eastern: emails the briefing, sends a
+# Runs Brewed every morning by about 6:30am Eastern: emails the briefing, sends a
 # phone push, and sends a high-priority push if anything fails.
 # You can also run it by hand: GitHub repo -> Actions -> Morning briefing -> Run workflow.
+#
+# It's started several times a day on purpose, because GitHub can delay or skip
+# scheduled runs: two crons (below) plus a backup from cron-job.org at 6:25am Eastern
+# (README, "Backup trigger"). main.py sends at most ONE briefing per day: the first run
+# claims the day in Supabase (briefing_sends) and every later run stops right away.
 
 name: Brewed morning briefing
 
 on:
   schedule:
-    # GitHub cron times are UTC, and Eastern time shifts by an hour for daylight
-    # saving. So we schedule both possible times, and the first step below lets
-    # only the one that equals 6:30am Eastern today continue.
-    - cron: "30 10 * * *"   # 6:30am EDT (mid-March to early November)
-    - cron: "30 11 * * *"   # 6:30am EST (early November to mid-March)
+    # GitHub cron times are UTC, and Eastern time shifts by an hour for daylight saving,
+    # so there are two. Minute 17, not :00 or :30, because GitHub's busiest minutes are
+    # the ones that get delayed or dropped.
+    #   10:17 UTC = 6:17am EDT (summer) or 5:17am EST (winter: too early, skipped)
+    #   11:17 UTC = 7:17am EDT (summer: already sent, stops) or 6:17am EST (winter)
+    - cron: "17 10 * * *"
+    - cron: "17 11 * * *"
   workflow_dispatch:         # adds a "Run workflow" button for manual tests
     inputs:
       dry_run:
@@ -32,25 +39,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Decide whether this run is the 6:30am Eastern one
+      # Scheduled runs before 6am Eastern wait for the next one (that's the 5:17am
+      # winter run). A run GitHub delayed until later in the day still goes: if today's
+      # briefing went out already, main.py stops; if not, a late briefing beats none.
+      # Manual and cron-job.org runs (workflow_dispatch) always go.
+      - name: Decide whether to run now
         id: gate
         env:
           EVENT: ${{ github.event_name }}
-          SCHEDULE: ${{ github.event.schedule }}
         run: |
-          if [ "$EVENT" != "schedule" ]; then
-            echo "Manual run: going ahead."
-            echo "go=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          zone=$(TZ=America/New_York date +%Z)   # "EDT" in summer, "EST" in winter
-          if { [ "$zone" = "EDT" ] && [ "$SCHEDULE" = "30 10 * * *" ]; } ||
-             { [ "$zone" = "EST" ] && [ "$SCHEDULE" = "30 11 * * *" ]; }; then
-            echo "This is the 6:30am $zone run: going ahead."
-            echo "go=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Not the 6:30am run for $zone; skipping."
+          now=$(TZ=America/New_York date "+%H:%M %Z")
+          hour=$(TZ=America/New_York date +%-H)
+          if [ "$EVENT" = "schedule" ] && [ "$hour" -lt 6 ]; then
+            echo "It's $now: before 6am Eastern, so this run waits for the next one."
             echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "It's $now ($EVENT): going ahead. main.py stops if today's briefing already went out."
+            echo "go=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Check out the code
@@ -86,6 +91,7 @@ jobs:
           ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
           ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
           # Scheduled runs have no inputs, so DRY_RUN is empty and the email is sent.
+          # The cron-job.org backup passes dry_run "false".
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           if [ "$DRY_RUN" = "true" ]; then

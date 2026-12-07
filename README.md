@@ -2,7 +2,7 @@
 
 **Keep your network warm.**
 
-Brewed is a personal assistant that runs every morning at 6:30am Eastern on GitHub Actions.
+Brewed is a personal assistant that runs every morning by about 6:30am Eastern on GitHub Actions.
 It reads LinkedIn message notifications, school email and recruiting emails from Gmail, uses Claude to
 work out what needs a reply, what to attend, and what to do (and by when), remembers
 it all in Supabase, and emails a short briefing to your own inbox.
@@ -134,8 +134,25 @@ update `GOOGLE_REFRESH_TOKEN` here too.
    default: the briefing is printed in the run's log instead of emailed.
 3. When the log looks right, run it again with "Dry run" unticked. The briefing
    should land in your inbox.
-4. From then on it runs by itself every morning at 6:30am Eastern. GitHub's
-   scheduler can start runs 10-30 minutes late; that's normal.
+4. From then on it runs by itself every morning at about 6:17am Eastern. GitHub can
+   start scheduled runs late or skip them on busy days, so set up the
+   [backup trigger](#7-backup-trigger-cron-joborg) too.
+
+**When it runs.** Two crons in UTC, because Eastern time moves for daylight saving:
+10:17 UTC (6:17am EDT in summer, 5:17am EST in winter) and 11:17 UTC (7:17am EDT,
+6:17am EST). Scheduled runs before 6am Eastern skip themselves, so the 6:17am one sends.
+Minute 17 instead of :00 or :30 because those are GitHub's busiest (most delayed)
+minutes. A run GitHub delays until later still sends if nothing went out yet today.
+
+**Never two briefings a day.** Every real run first claims the day in the
+`briefing_sends` table (**re-run `schema.sql`** once to create it). Any later run that
+day, from the second cron, the backup, a late GitHub run or a click, sees the claim
+and stops in seconds, before reading Gmail or calling Claude. If a run fails before
+sending, it gives the claim back so the next trigger can retry; if it fails after
+sending (say, the phone push), it never re-sends. Two runs at once can't both send:
+the workflow runs one at a time, and the database only accepts one claim per day. Dry
+runs don't claim anything. Without the table the run still sends, and the log warns
+you.
 
 If a run fails, your phone gets a high-priority push naming the step that broke
 ("⚠ Brewed: morning run failed at Gmail login") with a one-line reason; tap it to open the
@@ -162,6 +179,43 @@ high priority too. Tapping it opens the app.
    address as `APP_URL` in `.env` and as a GitHub secret.
 
 Dry runs print the push in the log instead of sending it.
+
+### 7. Backup trigger (cron-job.org)
+
+GitHub's scheduler can skip a morning. A free outside scheduler starts the workflow
+too, at 6:25am Eastern, through GitHub's API. Whichever run comes first sends; the
+other stops (see "Never two briefings a day" above).
+
+1. **Make a token that can only start this repo's workflows.** GitHub, your picture,
+   **Settings**, **Developer settings**, **Personal access tokens**, **Fine-grained tokens**,
+   **Generate new token**.
+   - Name: `brewed-backup-trigger`. Expiration: 1 year at most (put a reminder in
+     your calendar to make a new one).
+   - Repository access: **Only select repositories**, then this repo only.
+   - Permissions, Repository permissions: **Actions: Read and write**. Leave everything
+     else at "No access" (Metadata: Read-only is added automatically).
+   - Generate, and copy the token. It can run, cancel and delete runs of this repo's
+     workflows, and read their logs; it can't read or change your code or secrets.
+2. **Create the job.** Sign up at cron-job.org, then **Create cronjob**.
+   - Title: `Brewed backup`.
+   - URL: `https://api.github.com/repos/<your-username>/<this-repo>/actions/workflows/briefing.yml/dispatches`
+   - Schedule: every day at **6:25**, and set the job's **time zone** to
+     `America/New_York` (it then follows daylight saving by itself).
+   - Advanced: request method **POST**, and these headers:
+     - `Accept: application/vnd.github+json`
+     - `Authorization: Bearer <the token>`
+     - `X-GitHub-Api-Version: 2022-11-28`
+     - `Content-Type: application/json`
+   - Request body: `{"ref": "main", "inputs": {"dry_run": "true"}}` for now.
+3. **Test it.** Use cron-job.org's **Test run**. GitHub answers **204** (success, no
+   content), and a new "workflow_dispatch" run appears in **Actions**. With `"true"`
+   it's a dry run, so nothing is emailed. A 401 means a wrong token; 403 means it lacks
+   Actions write; 404 means the URL (user, repo or file name) or the repo access.
+4. **Switch it on.** Change the body to `{"ref": "main", "inputs": {"dry_run": "false"}}`
+   and save. Also turn on cron-job.org's failure notifications for the job.
+
+If the token expires or leaks: delete it in GitHub (same page) and make a new one; the
+crons keep working without it.
 
 ### Privacy cleanup
 
