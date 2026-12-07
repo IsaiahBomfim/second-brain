@@ -1,7 +1,8 @@
 """Brewed web app: run with  streamlit run app.py
 
 This file is the front door: it sets up the page, checks who the visitor is (Google
-login: OWNER_EMAIL gets real data, VIEWER_EMAILS get the demo; see webapp/access.py),
+login: OWNER_EMAIL gets real data, everyone else the demo if OPEN_DEMO is on, otherwise
+only VIEWER_EMAILS; see webapp/access.py),
 then hands off to the page you picked.
 """
 

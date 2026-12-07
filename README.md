@@ -184,7 +184,7 @@ from your notes), a 4-week follow-up, and a task for anything you promised; and
 **Brain**, your whole network as a 3D graph you can spin around, Obsidian-style
 (people colored by warmth, plus companies, schools, topics, applications, events and
 notes), with a 2D view, search, filters, a time-travel slider, and a **Who should I reach
-out to?** button. Only your Google account (and testers you add, who see a demo) can log in.
+out to?** button. Only your Google account sees your data; anyone else who logs in gets the demo.
 
 **LinkedIn connections.** On the People page, **Import LinkedIn** takes the
 `Connections.csv` from LinkedIn's data export (the dialog has the steps). It matches
@@ -215,7 +215,7 @@ short labels are sent to the graph, never email text.
    cp .streamlit/secrets.toml.example .streamlit/secrets.toml
    python -c "import secrets; print(secrets.token_hex(32))"
    ```
-   Fill in `OWNER_EMAIL`, `VIEWER_EMAILS`, `SUPABASE_URL`, `SUPABASE_KEY`,
+   Fill in `OWNER_EMAIL`, `OPEN_DEMO`, `SUPABASE_URL`, `SUPABASE_KEY`,
    `ANTHROPIC_API_KEY` (the same values as in `.env`; the app never reads `.env`), and the
    `[auth]` section. Use the printed random string as `cookie_secret`. `secrets.toml` is
    gitignored.
@@ -223,13 +223,23 @@ short labels are sent to the graph, never email text.
    ```bash
    streamlit run app.py
    ```
-   It opens http://localhost:8501. Log in with Google; any other account sees "Access denied."
+   It opens http://localhost:8501. Log in with Google: your account gets your data, any
+   other gets the demo (or "Access denied" in invite-only mode, below).
 
-**Who can log in.** `OWNER_EMAIL` is you: your real data and every page. `VIEWER_EMAILS`
-(comma-separated) are people testing the app: they're always in demo mode (made-up data)
-and can't turn it off, import LinkedIn connections, upload a resume, or open Settings or
-the owner-only pages. Any other Google account sees "Access denied." Viewers' emails
-are only used to let them in and to remember that they've seen the welcome screen.
+**Who can log in.** `OWNER_EMAIL` is you: your real data and every page. Everyone else
+is a viewer: always in demo mode (made-up data), and they can't turn it off, import
+LinkedIn connections, upload a resume, or open Settings or the owner-only pages. Who
+counts as a viewer is up to `OPEN_DEMO` in the secrets:
+
+- `OPEN_DEMO = true`: anyone who signs in with Google (with a verified email).
+- `OPEN_DEMO = false`, or left out: invite-only. Just the addresses in `VIEWER_EMAILS`
+  (comma-separated, optional); any other account sees "Access denied." Leaving it out
+  means invite-only, so a missing setting never opens the app up.
+
+Change it in the secrets (on Streamlit Cloud: the app's **Settings**, **Secrets**); no code
+change. Viewers never touch your data and the demo never calls Claude. Their email is
+saved only to remember they've seen the welcome screen (`user_state`) and with any
+feedback they send or error they hit.
 
 **Feedback.** Every page has a **💬 Feedback** button in the bottom-right corner. It
 opens a short form (what's good, what's confusing, anything else) and saves it to the
@@ -335,17 +345,18 @@ Secrets; it never reads `.env`, `credentials.json` or `token.json`, and dates us
    keep (e.g. `brewed-yourname`), because Google login needs the exact address.
 4. **Advanced settings.** Python version: 3.14 if it's listed (what this was built
    with), otherwise 3.13. Secrets: paste your local `.streamlit/secrets.toml` with
-   **two changes**: `redirect_uri = "https://<subdomain>.streamlit.app/oauth2callback"`,
-   and `VIEWER_EMAILS` set to your testers. Keep `ANTHROPIC_API_KEY` and the other
-   top-level keys above `[auth]`. Then **Save** and **Deploy**.
+   **one change**: `redirect_uri = "https://<subdomain>.streamlit.app/oauth2callback"`.
+   Check `OPEN_DEMO` (`true` lets anyone with a Google account try the demo). Keep
+   `ANTHROPIC_API_KEY` and the other top-level keys above `[auth]`. Then **Save** and **Deploy**.
 5. **Add the address to Google.** Google Cloud Console, **APIs & Services**,
    **Credentials**, your **Web application** client (not the Desktop one), **Authorized
    redirect URIs**: add `https://<subdomain>.streamlit.app/oauth2callback` (keep the
    localhost one for running locally). Save; it can take a few minutes to apply.
-6. **Let testers in.** Apps from a private repo start private on Streamlit, so testers
-   would need a Streamlit invite *and* to be in `VIEWER_EMAILS`. Easier: **Share**, then
-   **Make this app public**. Your repo stays private, and Brewed's own Google login still
-   turns away anyone who isn't `OWNER_EMAIL` or in `VIEWER_EMAILS`.
+6. **Let people in.** Apps from a private repo start private on Streamlit, so visitors
+   would need a Streamlit invite first. Easier: **Share**, then **Make this app public**.
+   Your repo stays private, and Brewed's own Google login still decides who gets what:
+   your data only for `OWNER_EMAIL`, the demo for everyone else (or only `VIEWER_EMAILS`
+   with `OPEN_DEMO = false`).
 7. **Tell the morning push.** Add `APP_URL` = `https://<subdomain>.streamlit.app` as a
    GitHub Actions secret (repo **Settings**, **Secrets and variables**, **Actions**) and in
    `.env`. Tapping the phone push then opens the app.

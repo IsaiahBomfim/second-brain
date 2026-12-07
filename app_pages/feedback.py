@@ -34,8 +34,9 @@ except Exception as exc:
     st.stop()
 
 if not rows:
-    st.info("No feedback yet. Add testers to `VIEWER_EMAILS` in the app's secrets and share the "
-            "link: everyone gets a 💬 Feedback button in the bottom-right corner.",
+    st.info("No feedback yet. Share the app's link (with `OPEN_DEMO = true` in the secrets, or "
+            "testers in `VIEWER_EMAILS`): everyone gets a 💬 Feedback button in the bottom-right "
+            "corner.",
             icon=":material/forum:")
     st.stop()
 
